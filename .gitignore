@@ -1,0 +1,21 @@
+# Local ComfyUI engine, virtual environments & downloaded weights
+engine/
+.venv/
+venv/
+*.safetensors
+*.ckpt
+*.onnx
+*.pt
+*.pth
+*.bin
+
+# User runtime settings & generated media
+app/settings.json
+outputs/
+LocalAIStudio/
+
+# Python bytecode & OS caches
+__pycache__/
+*.py[cod]
+.DS_Store
+Thumbs.db

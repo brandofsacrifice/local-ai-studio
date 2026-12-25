@@ -1,0 +1,161 @@
+@echo off
+setlocal EnableDelayedExpansion
+cd /d "%~dp0"
+
+set "UNATTENDED=0"
+set "PACK_ARG="
+set "CUDA_ARG=auto"
+
+:parse_args
+if "%~1"=="" goto args_done
+if /I "%~1"=="--unattended" (
+    set "UNATTENDED=1"
+    if "!PACK_ARG!"=="" set "PACK_ARG=recommended"
+    shift
+    goto parse_args
+)
+if /I "%~1"=="--no-pause" (
+    set "UNATTENDED=1"
+    shift
+    goto parse_args
+)
+if /I "%~1"=="--pack" (
+    set "PACK_ARG=%~2"
+    set "UNATTENDED=1"
+    shift
+    shift
+    goto parse_args
+)
+if /I "%~1"=="--cuda" (
+    set "CUDA_ARG=%~2"
+    shift
+    shift
+    goto parse_args
+)
+if /I "%~1"=="--help" (
+    echo Usage: INSTALL_1CLICK.bat [--unattended] [--pack recommended^|light^|image-only^|video-14b^|video-5b^|skip] [--cuda auto^|cu130^|cu128^|cu126^|cu124^|cpu]
+    exit /b 0
+)
+shift
+goto parse_args
+:args_done
+
+echo ============================================================================
+echo   FREE, LOCAL ^& UNCENSORED AI STUDIO - 1-CLICK WINDOWS INSTALLER (RTX / CUDA)
+echo   Image Gen (SDXL) + Pose/Depth ControlNet + Video Gen (Wan 2.2 14B / 5B)
+echo ============================================================================
+echo.
+
+set "PATH=%USERPROFILE%\.local\bin;%USERPROFILE%\.cargo\bin;%LOCALAPPDATA%\uv;%LOCALAPPDATA%\Microsoft\WinGet\Links;C:\Program Files\Git\cmd;%LOCALAPPDATA%\Programs\Git\cmd;%PATH%"
+
+where git >nul 2>&1
+if errorlevel 1 (
+    where winget >nul 2>&1
+    if errorlevel 1 (
+        echo [ERROR] Git is not installed and winget was not found. Install Git from https://git-scm.com/
+        if "!UNATTENDED!"=="0" pause
+        exit /b 1
+    )
+    echo [INFO] Installing Git via winget...
+    winget install --id Git.Git -e --source winget --accept-package-agreements --accept-source-agreements
+)
+
+where uv >nul 2>&1
+if errorlevel 1 (
+    where winget >nul 2>&1
+    if errorlevel 1 (
+        echo [ERROR] uv is not installed and winget was not found. Install uv from https://docs.astral.sh/uv/
+        if "!UNATTENDED!"=="0" pause
+        exit /b 1
+    )
+    echo [INFO] Installing uv package manager via winget...
+    winget install --id astral-sh.uv -e --source winget --accept-package-agreements --accept-source-agreements
+)
+
+set "UV_EXE="
+for %%U in (
+    "uv"
+    "%USERPROFILE%\.local\bin\uv.exe"
+    "%LOCALAPPDATA%\Microsoft\WinGet\Links\uv.exe"
+    "%LOCALAPPDATA%\uv\uv.exe"
+    "%USERPROFILE%\.cargo\bin\uv.exe"
+) do (
+    if "!UV_EXE!"=="" (
+        where %%U >nul 2>&1 && set "UV_EXE=%%~U"
+        if exist "%%~U" set "UV_EXE=%%~U"
+    )
+)
+
+if "!UV_EXE!"=="" (
+    echo [ERROR] Could not locate uv after installation. Open a new terminal or install uv via: winget install --id astral-sh.uv -e
+    if "!UNATTENDED!"=="0" pause
+    exit /b 1
+)
+
+echo [Step 1/3] Setting up ComfyUI engine + isolated CUDA Python environment (--cuda !CUDA_ARG!)...
+"!UV_EXE!" run --python 3.12 scripts\install_engine.py --cuda !CUDA_ARG!
+if errorlevel 1 (
+    echo [ERROR] Engine install failed. Check internet connection, Git, and NVIDIA drivers.
+    if "!UNATTENDED!"=="0" pause
+    exit /b 1
+)
+
+set "VENV_PY=%~dp0engine\ComfyUI\.venv\Scripts\python.exe"
+if not exist "%VENV_PY%" (
+    echo [ERROR] Python virtual environment was not created at %VENV_PY%
+    if "!UNATTENDED!"=="0" pause
+    exit /b 1
+)
+
+if not "!PACK_ARG!"=="" (
+    if /I "!PACK_ARG!"=="skip" (
+        echo [Step 2/3] Skipping model downloads as requested ^(--pack skip^).
+        goto verify_step
+    )
+    echo [Step 2/3] Downloading model pack: !PACK_ARG! ...
+    "%VENV_PY%" scripts\download_models.py --pack !PACK_ARG!
+    if errorlevel 1 (
+        echo [ERROR] Model download interrupted or failed. Re-run INSTALL_1CLICK.bat to resume ^(verified files are skipped^).
+        if "!UNATTENDED!"=="0" pause
+        exit /b 1
+    )
+    goto verify_step
+)
+
+echo.
+echo [Step 2/3] Choose which model pack to download from HuggingFace:
+echo   [1] Recommended Full Pack (SDXL + ControlNet Pose/Depth + Wan 2.2 14B I2V) [~44 GB, 16GB+ VRAM]
+echo   [2] Video Upgrade Only (Wan 2.2 14B I2V + LightX2V 4-Step) [~35 GB, 16GB+ VRAM]
+echo   [3] Lightweight / 12GB VRAM Pack (SDXL + ControlNet + Wan 2.2 5B TI2V) [~26 GB]
+echo   [4] Image + ControlNet Only (No Video Models) [~9 GB]
+echo   [5] Skip downloads for now (I will bring my own checkpoints / LoRAs)
+echo.
+set "CHOICE="
+set /p "CHOICE=Enter choice [1-5] (default 1): "
+if "!CHOICE!"=="" set "CHOICE=1"
+
+if "!CHOICE!"=="1" "%VENV_PY%" scripts\download_models.py --pack recommended
+if "!CHOICE!"=="2" "%VENV_PY%" scripts\download_models.py --pack video-14b
+if "!CHOICE!"=="3" "%VENV_PY%" scripts\download_models.py --pack light
+if "!CHOICE!"=="4" "%VENV_PY%" scripts\download_models.py --pack image-only
+if "!CHOICE!"=="5" echo Skipping model download.
+if errorlevel 1 (
+    echo [ERROR] Model download interrupted or failed. Re-run INSTALL_1CLICK.bat to resume ^(already-verified files are skipped^).
+    pause
+    exit /b 1
+)
+
+:verify_step
+echo.
+echo [Step 3/3] Running post-install self-test...
+"%VENV_PY%" app\server.py --self-test
+if errorlevel 1 (
+    echo [ERROR] Post-install self-test reported an issue.
+    if "!UNATTENDED!"=="0" pause
+    exit /b 1
+)
+
+echo.
+echo [SUCCESS] Setup complete! Run LAUNCH_STUDIO.bat anytime to open http://127.0.0.1:7865.
+if "!UNATTENDED!"=="0" pause
+endlocal
