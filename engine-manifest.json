@@ -1,0 +1,180 @@
+{
+  "studio_version": "0.2.0",
+  "comfyui": {
+    "repo": "https://github.com/Comfy-Org/ComfyUI.git",
+    "commit": "934c2c68a64adcc0e4b7dce23a1fb3f203704556",
+    "commit_date": "2026-12-24",
+    "license": "GPL-3.0",
+    "license_url": "https://github.com/Comfy-Org/ComfyUI/blob/master/LICENSE"
+  },
+  "pytorch": {
+    "version_spec": ">=2.7,<2.13",
+    "tested_version": "2.11.0"
+  },
+  "transformers_models": {
+    "depth": {
+      "title": "Depth-Anything-V2-Small (3D Depth Preprocessor)",
+      "repo": "depth-anything/Depth-Anything-V2-Small-hf",
+      "revision": "5426e4f0f36572d16453bbda7a8389317b1bef99",
+      "weights_file": "model.safetensors",
+      "size_bytes": 99173660,
+      "sha256": "3152477ce0d8d6978d76b995120de97cb5b928701fd0f817769f59e249a16b70",
+      "license": "Apache-2.0",
+      "license_url": "https://huggingface.co/depth-anything/Depth-Anything-V2-Small-hf"
+    }
+  },
+  "packs": {
+    "image": {
+      "title": "SDXL Base 1.0 Image Checkpoint (~6.5 GB if none installed)",
+      "files": [
+        {
+          "repo": "stabilityai/stable-diffusion-xl-base-1.0",
+          "revision": "462165984030d82259a11f4367a4eed129e94a7b",
+          "remote": "sd_xl_base_1.0.safetensors",
+          "local": "checkpoints/sd_xl_base_1.0.safetensors",
+          "size_bytes": 6938078334,
+          "sha256": "31e35c80fc4829d14f90153f4c74cd59c90b779f6afe05a74cd6120b893f7e5b",
+          "skip_if_any_checkpoint": true,
+          "license": "CreativeML Open RAIL++-M",
+          "license_url": "https://huggingface.co/stabilityai/stable-diffusion-xl-base-1.0/blob/main/LICENSE.md"
+        }
+      ]
+    },
+    "controlnet": {
+      "title": "ControlNet Union SDXL ProMax + DWPose ONNX + Depth-Anything-V2 (~2.7 GB)",
+      "transformers_ref": "depth",
+      "files": [
+        {
+          "repo": "xinsir/controlnet-union-sdxl-1.0",
+          "revision": "801a4a3fa3d4c936f4feea95b98607bc6726f80c",
+          "remote": "diffusion_pytorch_model_promax.safetensors",
+          "local": "controlnet/controlnet-union-sdxl-promax.safetensors",
+          "size_bytes": 2513342408,
+          "sha256": "9fae2e50cb431bfcbe05822b59ec2228df545ef27f711dea8949e9f4ed9f7cdc",
+          "license": "Apache-2.0",
+          "license_url": "https://huggingface.co/xinsir/controlnet-union-sdxl-1.0"
+        },
+        {
+          "repo": "yzd-v/DWPose",
+          "revision": "1a7144101628d69ee7a3768d1ee3a094070dc388",
+          "remote": "yolox_l.onnx",
+          "local": "controlnet/preprocessors/dwpose/yolox_l.onnx",
+          "size_bytes": 216746733,
+          "sha256": "7860ae79de6c89a3c1eb72ae9a2756c0ccfbe04b7791bb5880afabd97855a411",
+          "license": "Apache-2.0",
+          "license_url": "https://github.com/IDEA-Research/DWPose/blob/main/LICENSE"
+        },
+        {
+          "repo": "yzd-v/DWPose",
+          "revision": "1a7144101628d69ee7a3768d1ee3a094070dc388",
+          "remote": "dw-ll_ucoco_384.onnx",
+          "local": "controlnet/preprocessors/dwpose/dw-ll_ucoco_384.onnx",
+          "size_bytes": 134399116,
+          "sha256": "724f4ff2439ed61afb86fb8a1951ec39c6220682803b4a8bd4f598cd913b1843",
+          "license": "Apache-2.0",
+          "license_url": "https://github.com/IDEA-Research/DWPose/blob/main/LICENSE"
+        }
+      ]
+    },
+    "video-5b": {
+      "title": "Wan 2.2 TI2V 5B Video Engine (~17 GB total, 12 GB+ VRAM)",
+      "files": [
+        {
+          "repo": "Comfy-Org/Wan_2.2_ComfyUI_Repackaged",
+          "revision": "5df3a4a3ed0628002308022198249dbbbd045d09",
+          "remote": "split_files/diffusion_models/wan2.2_ti2v_5B_fp16.safetensors",
+          "local": "diffusion_models/wan2.2_ti2v_5B_fp16.safetensors",
+          "size_bytes": 9999658848,
+          "sha256": "456f901338bd9eadbded3828b819109a9b68e8a525ca5cf8d0049a69fcfeca1e",
+          "license": "Apache-2.0",
+          "license_url": "https://huggingface.co/Comfy-Org/Wan_2.2_ComfyUI_Repackaged"
+        },
+        {
+          "repo": "Comfy-Org/Wan_2.2_ComfyUI_Repackaged",
+          "revision": "5df3a4a3ed0628002308022198249dbbbd045d09",
+          "remote": "split_files/vae/wan2.2_vae.safetensors",
+          "local": "vae/wan2.2_vae.safetensors",
+          "size_bytes": 1409400960,
+          "sha256": "e40321bd36b9709991dae2530eb4ac303dd168276980d3e9bc4b6e2b75fed156",
+          "license": "Apache-2.0",
+          "license_url": "https://huggingface.co/Comfy-Org/Wan_2.2_ComfyUI_Repackaged"
+        },
+        {
+          "repo": "Comfy-Org/Wan_2.2_ComfyUI_Repackaged",
+          "revision": "5df3a4a3ed0628002308022198249dbbbd045d09",
+          "remote": "split_files/text_encoders/umt5_xxl_fp8_e4m3fn_scaled.safetensors",
+          "local": "text_encoders/umt5_xxl_fp8_e4m3fn_scaled.safetensors",
+          "size_bytes": 6735906897,
+          "sha256": "c3355d30191f1f066b26d93fba017ae9809dce6c627dda5f6a66eaa651204f68",
+          "license": "Apache-2.0",
+          "license_url": "https://huggingface.co/Comfy-Org/Wan_2.2_ComfyUI_Repackaged"
+        }
+      ]
+    },
+    "video-14b": {
+      "title": "Wan 2.2 I2V 14B FP8 High+Low Noise + LightX2V 4-Step LoRAs (~35 GB total, 16 GB+ VRAM)",
+      "files": [
+        {
+          "repo": "Comfy-Org/Wan_2.2_ComfyUI_Repackaged",
+          "revision": "5df3a4a3ed0628002308022198249dbbbd045d09",
+          "remote": "split_files/diffusion_models/wan2.2_i2v_high_noise_14B_fp8_scaled.safetensors",
+          "local": "diffusion_models/wan2.2_i2v_high_noise_14B_fp8_scaled.safetensors",
+          "size_bytes": 14294742832,
+          "sha256": "6122e79d55e0f235698d11d657f3b196c5273c830da00b2b013c5a048d5e6a42",
+          "license": "Apache-2.0",
+          "license_url": "https://huggingface.co/Comfy-Org/Wan_2.2_ComfyUI_Repackaged"
+        },
+        {
+          "repo": "Comfy-Org/Wan_2.2_ComfyUI_Repackaged",
+          "revision": "5df3a4a3ed0628002308022198249dbbbd045d09",
+          "remote": "split_files/diffusion_models/wan2.2_i2v_low_noise_14B_fp8_scaled.safetensors",
+          "local": "diffusion_models/wan2.2_i2v_low_noise_14B_fp8_scaled.safetensors",
+          "size_bytes": 14294742832,
+          "sha256": "5471a457b6ac404202a5fbe6c11595a3d5641fc766b00f38763f72303fffc21e",
+          "license": "Apache-2.0",
+          "license_url": "https://huggingface.co/Comfy-Org/Wan_2.2_ComfyUI_Repackaged"
+        },
+        {
+          "repo": "Comfy-Org/Wan_2.2_ComfyUI_Repackaged",
+          "revision": "5df3a4a3ed0628002308022198249dbbbd045d09",
+          "remote": "split_files/vae/wan_2.1_vae.safetensors",
+          "local": "vae/wan_2.1_vae.safetensors",
+          "size_bytes": 253815318,
+          "sha256": "2fc39d31359a4b0a64f55876d8ff7fa8d780956ae2cb13463b0223e15148976b",
+          "license": "Apache-2.0",
+          "license_url": "https://huggingface.co/Comfy-Org/Wan_2.2_ComfyUI_Repackaged"
+        },
+        {
+          "repo": "Comfy-Org/Wan_2.2_ComfyUI_Repackaged",
+          "revision": "5df3a4a3ed0628002308022198249dbbbd045d09",
+          "remote": "split_files/loras/wan2.2_i2v_lightx2v_4steps_lora_v1_high_noise.safetensors",
+          "local": "loras/wan2.2_i2v_lightx2v_4steps_lora_v1_high_noise.safetensors",
+          "size_bytes": 1226977424,
+          "sha256": "d176c808d6fc461999b68e321efcb7501b20b8c3797523ed0df14f7d1deff11e",
+          "license": "Apache-2.0",
+          "license_url": "https://github.com/ModelTC/lightx2v/blob/main/LICENSE"
+        },
+        {
+          "repo": "Comfy-Org/Wan_2.2_ComfyUI_Repackaged",
+          "revision": "5df3a4a3ed0628002308022198249dbbbd045d09",
+          "remote": "split_files/loras/wan2.2_i2v_lightx2v_4steps_lora_v1_low_noise.safetensors",
+          "local": "loras/wan2.2_i2v_lightx2v_4steps_lora_v1_low_noise.safetensors",
+          "size_bytes": 1226977424,
+          "sha256": "024f21de095bc8fad9809ded3e9e49a2e170dcf27075da8145ba7d60d8aab7f9",
+          "license": "Apache-2.0",
+          "license_url": "https://github.com/ModelTC/lightx2v/blob/main/LICENSE"
+        },
+        {
+          "repo": "Comfy-Org/Wan_2.2_ComfyUI_Repackaged",
+          "revision": "5df3a4a3ed0628002308022198249dbbbd045d09",
+          "remote": "split_files/text_encoders/umt5_xxl_fp8_e4m3fn_scaled.safetensors",
+          "local": "text_encoders/umt5_xxl_fp8_e4m3fn_scaled.safetensors",
+          "size_bytes": 6735906897,
+          "sha256": "c3355d30191f1f066b26d93fba017ae9809dce6c627dda5f6a66eaa651204f68",
+          "license": "Apache-2.0",
+          "license_url": "https://huggingface.co/Comfy-Org/Wan_2.2_ComfyUI_Repackaged"
+        }
+      ]
+    }
+  }
+}

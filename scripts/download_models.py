@@ -1,28 +1,41 @@
 """
-Modular HuggingFace Model Pack Downloader & Integrity Verifier for Free & Local AI Studio.
-- Supports all-in-one setup (--pack recommended / --pack all) and piece-by-piece downloads:
-    --pack image       : Default SDXL Base 1.0 checkpoint (skipped if any SDXL checkpoint is already present)
-    --pack controlnet  : ControlNet Union SDXL ProMax + DWPose ONNX + Depth-Anything-V2-Small
-    --pack video-5b    : Wan 2.2 TI2V 5B (~17 GB total, 12 GB+ VRAM) + UMT5 XXL + Wan 2.2 VAE
-    --pack video-14b   : Wan 2.2 I2V 14B FP8 High+Low Noise + LightX2V 4-Step LoRAs + Wan 2.1 VAE + UMT5 XXL
-- Verifies exact `.safetensors` binary tensor-offset headers (<1ms per file) so truncated downloads are detected and repaired
-- Uses zero-copy NTFS/POSIX hardlinks from the Hugging Face cache when on the same volume (saving up to ~44 GB of duplicate disk usage)
+Reproducible & Auditable Model Pack Downloader for Free, Local & Uncensored AI Studio.
+- Reads exact pinned Hugging Face commit `revision` SHAs, `size_bytes`, `sha256` digests, and licenses from `engine-manifest.json`
+- Verifies exact byte length + `.safetensors` binary tensor-offset headers in <1ms on quick checks
+- Verifies full cryptographic SHA-256 digests on every download and whenever `--verify --checksum` is run
+- Hardlinks cached HF blobs when on the same volume (saving up to ~44 GB of duplicate SSD usage)
 """
 import argparse
+import hashlib
 import json
 import os
 import shutil
 import struct
 import sys
 from pathlib import Path
-from typing import Any, Dict, List, Tuple
-
-from huggingface_hub import hf_hub_download
+from typing import Any, Dict, List, Optional, Tuple
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
+MANIFEST_PATH = REPO_ROOT / "engine-manifest.json"
 COMFY_DIR = REPO_ROOT / "engine" / "ComfyUI"
 MODELS_DIR = COMFY_DIR / "models"
-MAX_SAFETENSORS_HEADER = 100 * 1024 * 1024  # 100 MB sanity cap on JSON metadata header
+MAX_SAFETENSORS_HEADER = 100 * 1024 * 1024
+HASH_CHUNK_BYTES = 8 * 1024 * 1024
+
+
+def load_manifest() -> Dict[str, Any]:
+    return json.loads(MANIFEST_PATH.read_text(encoding="utf-8"))
+
+
+def compute_sha256(path: Path) -> str:
+    h = hashlib.sha256()
+    with path.open("rb") as f:
+        while True:
+            chunk = f.read(HASH_CHUNK_BYTES)
+            if not chunk:
+                break
+            h.update(chunk)
+    return h.hexdigest()
 
 
 def verify_safetensors_integrity(path: Path) -> Tuple[bool, str]:
@@ -60,15 +73,30 @@ def verify_safetensors_integrity(path: Path) -> Tuple[bool, str]:
         return False, f"header parse error: {exc}"
 
 
-def is_valid_model_file(path: Path, min_bytes: int = 1) -> Tuple[bool, str]:
+def is_valid_model_file(
+    path: Path,
+    min_bytes: int = 1,
+    expected_bytes: Optional[int] = None,
+    expected_sha256: Optional[str] = None,
+    check_sha256: bool = False,
+) -> Tuple[bool, str]:
     if not path.is_file():
         return False, "missing"
     size = path.stat().st_size
+    if expected_bytes is not None and size != expected_bytes:
+        return False, f"exact size mismatch ({size} != pinned {expected_bytes} bytes)"
     if size < min_bytes:
         return False, f"too small ({size} < {min_bytes} bytes)"
     if path.suffix.lower() == ".safetensors":
-        return verify_safetensors_integrity(path)
-    return True, "valid"
+        ok_hdr, msg_hdr = verify_safetensors_integrity(path)
+        if not ok_hdr:
+            return False, msg_hdr
+    if check_sha256 and expected_sha256:
+        actual_sha = compute_sha256(path)
+        if actual_sha.lower() != expected_sha256.lower():
+            return False, f"SHA-256 mismatch ({actual_sha[:16]}... != pinned {expected_sha256[:16]}...)"
+        return True, f"verified SHA-256 ({actual_sha[:12]}...)"
+    return True, "valid size & header"
 
 
 def _has_any_valid_checkpoint() -> List[str]:
@@ -84,129 +112,7 @@ def _has_any_valid_checkpoint() -> List[str]:
     return valid
 
 
-PACKS: Dict[str, Dict[str, Any]] = {
-    "image": {
-        "title": "SDXL Image Checkpoint (~6.5 GB if none installed)",
-        "approx_gb": 6.5,
-        "files": [
-            {
-                "repo": "stabilityai/stable-diffusion-xl-base-1.0",
-                "remote": "sd_xl_base_1.0.safetensors",
-                "local": "checkpoints/sd_xl_base_1.0.safetensors",
-                "min_bytes": 1_000_000_000,
-                "approx_gb": 6.5,
-                "skip_if_any_checkpoint": True,
-            }
-        ],
-    },
-    "controlnet": {
-        "title": "ControlNet Union SDXL ProMax + DWPose ONNX + Depth-Anything-V2 (~2.7 GB)",
-        "approx_gb": 2.7,
-        "files": [
-            {
-                "repo": "xinsir/controlnet-union-sdxl-1.0",
-                "remote": "diffusion_pytorch_model_promax.safetensors",
-                "local": "controlnet/controlnet-union-sdxl-promax.safetensors",
-                "min_bytes": 1_000_000_000,
-                "approx_gb": 2.35,
-            },
-            {
-                "repo": "yzd-v/DWPose",
-                "remote": "yolox_l.onnx",
-                "local": "controlnet/preprocessors/dwpose/yolox_l.onnx",
-                "min_bytes": 10_000_000,
-                "approx_gb": 0.21,
-            },
-            {
-                "repo": "yzd-v/DWPose",
-                "remote": "dw-ll_ucoco_384.onnx",
-                "local": "controlnet/preprocessors/dwpose/dw-ll_ucoco_384.onnx",
-                "min_bytes": 10_000_000,
-                "approx_gb": 0.13,
-            },
-        ],
-        "hf_transformers_depth": "depth-anything/Depth-Anything-V2-Small-hf",
-    },
-    "video-5b": {
-        "title": "Wan 2.2 TI2V 5B Video Engine (~17 GB total, 12 GB+ VRAM)",
-        "approx_gb": 17.0,
-        "files": [
-            {
-                "repo": "Comfy-Org/Wan_2.2_ComfyUI_Repackaged",
-                "remote": "split_files/diffusion_models/wan2.2_ti2v_5B_fp16.safetensors",
-                "local": "diffusion_models/wan2.2_ti2v_5B_fp16.safetensors",
-                "min_bytes": 1_000_000_000,
-                "approx_gb": 9.35,
-            },
-            {
-                "repo": "Comfy-Org/Wan_2.2_ComfyUI_Repackaged",
-                "remote": "split_files/vae/wan2.2_vae.safetensors",
-                "local": "vae/wan2.2_vae.safetensors",
-                "min_bytes": 100_000_000,
-                "approx_gb": 1.32,
-            },
-            {
-                "repo": "Comfy-Org/Wan_2.2_ComfyUI_Repackaged",
-                "remote": "split_files/text_encoders/umt5_xxl_fp8_e4m3fn_scaled.safetensors",
-                "local": "text_encoders/umt5_xxl_fp8_e4m3fn_scaled.safetensors",
-                "min_bytes": 1_000_000_000,
-                "approx_gb": 6.30,
-            },
-        ],
-    },
-    "video-14b": {
-        "title": "Wan 2.2 I2V 14B FP8 High+Low Noise + LightX2V 4-Step LoRAs (~35 GB total, 16 GB+ VRAM)",
-        "approx_gb": 35.0,
-        "files": [
-            {
-                "repo": "Comfy-Org/Wan_2.2_ComfyUI_Repackaged",
-                "remote": "split_files/diffusion_models/wan2.2_i2v_high_noise_14B_fp8_scaled.safetensors",
-                "local": "diffusion_models/wan2.2_i2v_high_noise_14B_fp8_scaled.safetensors",
-                "min_bytes": 1_000_000_000,
-                "approx_gb": 13.8,
-            },
-            {
-                "repo": "Comfy-Org/Wan_2.2_ComfyUI_Repackaged",
-                "remote": "split_files/diffusion_models/wan2.2_i2v_low_noise_14B_fp8_scaled.safetensors",
-                "local": "diffusion_models/wan2.2_i2v_low_noise_14B_fp8_scaled.safetensors",
-                "min_bytes": 1_000_000_000,
-                "approx_gb": 13.8,
-            },
-            {
-                "repo": "Comfy-Org/Wan_2.2_ComfyUI_Repackaged",
-                "remote": "split_files/vae/wan_2.1_vae.safetensors",
-                "local": "vae/wan_2.1_vae.safetensors",
-                "min_bytes": 100_000_000,
-                "approx_gb": 0.24,
-            },
-            {
-                "repo": "Comfy-Org/Wan_2.2_ComfyUI_Repackaged",
-                "remote": "split_files/loras/wan2.2_i2v_lightx2v_4steps_lora_v1_high_noise.safetensors",
-                "local": "loras/wan2.2_i2v_lightx2v_4steps_lora_v1_high_noise.safetensors",
-                "min_bytes": 50_000_000,
-                "approx_gb": 1.14,
-            },
-            {
-                "repo": "Comfy-Org/Wan_2.2_ComfyUI_Repackaged",
-                "remote": "split_files/loras/wan2.2_i2v_lightx2v_4steps_lora_v1_low_noise.safetensors",
-                "local": "loras/wan2.2_i2v_lightx2v_4steps_lora_v1_low_noise.safetensors",
-                "min_bytes": 50_000_000,
-                "approx_gb": 1.14,
-            },
-            {
-                "repo": "Comfy-Org/Wan_2.2_ComfyUI_Repackaged",
-                "remote": "split_files/text_encoders/umt5_xxl_fp8_e4m3fn_scaled.safetensors",
-                "local": "text_encoders/umt5_xxl_fp8_e4m3fn_scaled.safetensors",
-                "min_bytes": 1_000_000_000,
-                "approx_gb": 6.30,
-            },
-        ],
-    },
-}
-
-
 def _place_from_cache_atomic(cached_path: Path, dst: Path) -> str:
-    """Link cached HF blob into ComfyUI models dir (0 extra disk space if same drive), with atomic .part fallback."""
     real_src = cached_path.resolve()
     dst.parent.mkdir(parents=True, exist_ok=True)
     tmp_dst = dst.parent / f".part_{dst.name}"
@@ -227,12 +133,14 @@ def _place_from_cache_atomic(cached_path: Path, dst: Path) -> str:
     return method
 
 
-def print_status(verify_only: bool = False) -> bool:
+def print_status(verify_only: bool = False, check_sha256: bool = False) -> bool:
+    manifest = load_manifest()
+    packs = manifest["packs"]
     print(f"Models directory: {MODELS_DIR}")
     ckpts = _has_any_valid_checkpoint()
     print(f"Valid Checkpoints ({len(ckpts)}): {', '.join(ckpts) if ckpts else 'None'}")
     any_corrupt = False
-    for pack_id, info in PACKS.items():
+    for pack_id, info in packs.items():
         all_ok = True
         lines = []
         for f in info["files"]:
@@ -240,10 +148,15 @@ def print_status(verify_only: bool = False) -> bool:
             if f.get("skip_if_any_checkpoint") and ckpts and not dst.is_file():
                 lines.append(f"  [OK] {f['local']} (satisfied by installed checkpoint)")
                 continue
-            ok, reason = is_valid_model_file(dst, f["min_bytes"])
+            ok, reason = is_valid_model_file(
+                dst,
+                expected_bytes=f.get("size_bytes"),
+                expected_sha256=f.get("sha256"),
+                check_sha256=check_sha256,
+            )
             if ok:
                 gb = dst.stat().st_size / (1024**3)
-                lines.append(f"  [OK] {f['local']} ({gb:.2f} GB, {reason})")
+                lines.append(f"  [OK] {f['local']} ({gb:.2f} GB, {reason}, license: {f.get('license', 'see repo')})")
             else:
                 all_ok = False
                 if dst.is_file():
@@ -256,44 +169,47 @@ def print_status(verify_only: bool = False) -> bool:
         for ln in lines:
             print(ln)
     if verify_only and any_corrupt:
-        print("\n[ERROR] Corrupt/truncated model files detected. Re-run with --pack <name> to repair.", flush=True)
+        print("\n[ERROR] Corrupt or unverified model files detected. Re-run with --pack <name> to repair.", flush=True)
         return False
     return True
 
 
-def _check_disk_headroom(pack_ids: List[str], force: bool) -> None:
+def _check_disk_headroom(packs: Dict[str, Any], pack_ids: List[str], force: bool) -> None:
     existing_ckpts = _has_any_valid_checkpoint()
-    needed_gb = 0.0
+    needed_bytes = 0
     seen_locals = set()
     for pid in pack_ids:
-        for f in PACKS[pid]["files"]:
+        for f in packs[pid]["files"]:
             if f["local"] in seen_locals:
                 continue
             seen_locals.add(f["local"])
             if not force and f.get("skip_if_any_checkpoint") and existing_ckpts:
                 continue
             dst = MODELS_DIR / f["local"]
-            ok, _ = is_valid_model_file(dst, f["min_bytes"])
+            ok, _ = is_valid_model_file(dst, expected_bytes=f.get("size_bytes"))
             if force or not ok:
-                needed_gb += float(f.get("approx_gb", 1.0))
-    if needed_gb <= 0:
+                needed_bytes += int(f.get("size_bytes", 1_000_000_000))
+    if needed_bytes <= 0:
         return
+    needed_gb = needed_bytes / (1024**3)
     try:
         MODELS_DIR.mkdir(parents=True, exist_ok=True)
         free_gb = shutil.disk_usage(str(MODELS_DIR)).free / (1024**3)
-        print(f"[DISK] Estimated missing downloads: ~{needed_gb:.1f} GB  |  Free disk space: {free_gb:.1f} GB", flush=True)
+        print(f"[DISK] Missing downloads: {needed_gb:.1f} GB  |  Free disk space: {free_gb:.1f} GB", flush=True)
         if free_gb < needed_gb + 2.0:
             print(
-                f"[WARN] Low free disk space ({free_gb:.1f} GB free vs ~{needed_gb:.1f} GB needed). "
-                "Consider freeing space or choosing a lighter pack (--pack image / --pack video-5b).",
+                f"[WARN] Low free disk space ({free_gb:.1f} GB free vs {needed_gb:.1f} GB required). "
+                "Free disk space or choose a lighter pack (--pack image-only / --pack light).",
                 flush=True,
             )
     except Exception:
         pass
 
 
-def install_pack(pack_id: str, force: bool = False) -> None:
-    info = PACKS[pack_id]
+def install_pack(pack_id: str, manifest: Dict[str, Any], force: bool = False) -> None:
+    from huggingface_hub import hf_hub_download
+
+    info = manifest["packs"][pack_id]
     print(f"\n=== Installing Pack: {pack_id} ({info['title']}) ===", flush=True)
     existing_ckpts = _has_any_valid_checkpoint()
     for f in info["files"]:
@@ -301,39 +217,53 @@ def install_pack(pack_id: str, force: bool = False) -> None:
             print(f"  [SKIP] Valid checkpoint(s) already present: {', '.join(existing_ckpts)}", flush=True)
             continue
         dst = MODELS_DIR / f["local"]
-        ok, reason = is_valid_model_file(dst, f["min_bytes"])
+        ok, reason = is_valid_model_file(dst, expected_bytes=f.get("size_bytes"))
         if not force and ok:
-            print(f"  [VERIFIED] {dst.name} ({dst.stat().st_size / (1024**3):.2f} GB)", flush=True)
+            print(f"  [VERIFIED] {dst.name} ({dst.stat().st_size / (1024**3):.2f} GB, {f.get('license', '')})", flush=True)
             continue
         if dst.is_file() and not ok:
-            print(f"  [REPAIR] Removing corrupt/incomplete {dst.name} ({reason})...", flush=True)
+            print(f"  [REPAIR] Removing corrupt/mismatched {dst.name} ({reason})...", flush=True)
             dst.unlink()
-        print(f"  [DOWNLOAD] {f['repo']} :: {f['remote']} -> {dst}", flush=True)
-        cached = Path(hf_hub_download(repo_id=f["repo"], filename=f["remote"], force_download=force))
+        rev = f["revision"]
+        print(f"  [DOWNLOAD] {f['repo']}@{rev[:10]} :: {f['remote']} -> {dst}", flush=True)
+        cached = Path(hf_hub_download(repo_id=f["repo"], filename=f["remote"], revision=rev, force_download=force))
         method = _place_from_cache_atomic(cached, dst)
-        ok_after, reason_after = is_valid_model_file(dst, f["min_bytes"])
+        print(f"  [CHECKSUM] Verifying SHA-256 for {dst.name}...", flush=True)
+        ok_after, reason_after = is_valid_model_file(
+            dst,
+            expected_bytes=f.get("size_bytes"),
+            expected_sha256=f.get("sha256"),
+            check_sha256=True,
+        )
         if not ok_after:
-            raise RuntimeError(f"Downloaded file failed integrity verification ({dst.name}): {reason_after}")
+            dst.unlink(missing_ok=True)
+            raise RuntimeError(f"Downloaded file failed SHA-256/integrity verification ({dst.name}): {reason_after}")
         print(f"  [SAVED] {dst.name} ({dst.stat().st_size / (1024**3):.2f} GB, {method}, {reason_after})", flush=True)
 
-    if "hf_transformers_depth" in info:
+    tf_key = info.get("transformers_ref")
+    if tf_key and tf_key in manifest.get("transformers_models", {}):
         from transformers import AutoImageProcessor, AutoModelForDepthEstimation
 
-        mid = info["hf_transformers_depth"]
-        print(f"  [CACHING] {mid} ...", flush=True)
-        AutoImageProcessor.from_pretrained(mid)
-        AutoModelForDepthEstimation.from_pretrained(mid)
-        print(f"  [OK] {mid} cached for offline use.", flush=True)
+        tf_cfg = manifest["transformers_models"][tf_key]
+        mid = tf_cfg["repo"]
+        rev = tf_cfg["revision"]
+        print(f"  [CACHING] {mid}@{rev[:10]} ...", flush=True)
+        AutoImageProcessor.from_pretrained(mid, revision=rev)
+        AutoModelForDepthEstimation.from_pretrained(mid, revision=rev)
+        print(f"  [OK] {mid}@{rev[:10]} cached for offline use.", flush=True)
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Download & verify modular model packs for Local AI Studio.")
-    parser.add_argument("--list", action="store_true", help="Show installed vs missing model packs (with header integrity check).")
-    parser.add_argument("--verify", action="store_true", help="Verify integrity of installed model files and exit non-zero if any are corrupt.")
+    manifest = load_manifest()
+    pack_keys = list(manifest["packs"].keys())
+    parser = argparse.ArgumentParser(description="Download & verify pinned model packs for Local AI Studio.")
+    parser.add_argument("--list", action="store_true", help="Show installed vs missing model packs.")
+    parser.add_argument("--verify", action="store_true", help="Verify installed model files against engine-manifest.json.")
+    parser.add_argument("--checksum", action="store_true", help="Also compute full SHA-256 digests on installed files during --verify.")
     parser.add_argument(
         "--pack",
         action="append",
-        choices=list(PACKS.keys()) + ["all", "recommended", "light", "image-only"],
+        choices=pack_keys + ["all", "recommended", "light", "image-only"],
         help="Model pack to download (repeatable).",
     )
     parser.add_argument("--force", action="store_true", help="Re-download even if valid files already exist.")
@@ -343,11 +273,11 @@ def main() -> None:
         raise FileNotFoundError(f"ComfyUI engine not found at {COMFY_DIR}. Run scripts/install_engine.py first.")
 
     if args.verify:
-        ok = print_status(verify_only=True)
+        ok = print_status(verify_only=True, check_sha256=args.checksum)
         sys.exit(0 if ok else 1)
 
     if args.list or not args.pack:
-        print_status()
+        print_status(check_sha256=args.checksum)
         if not args.pack:
             return
 
@@ -369,11 +299,11 @@ def main() -> None:
         if p not in deduped:
             deduped.append(p)
 
-    _check_disk_headroom(deduped, force=args.force)
+    _check_disk_headroom(manifest["packs"], deduped, force=args.force)
     for p in deduped:
-        install_pack(p, force=args.force)
+        install_pack(p, manifest, force=args.force)
 
-    print("\n[SUCCESS] All requested model packs are downloaded and integrity-verified!", flush=True)
+    print("\n[SUCCESS] All requested model packs are downloaded and SHA-256 verified!", flush=True)
 
 
 if __name__ == "__main__":

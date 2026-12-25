@@ -1,0 +1,454 @@
+"""
+Configuration, manifest loader, presets, runtime license inventory, and filesystem safety guards.
+"""
+import json
+import os
+import struct
+import threading
+from datetime import datetime
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Set, Tuple
+
+STUDIO_DIR = Path(__file__).resolve().parent
+STATIC_DIR = STUDIO_DIR / "static"
+REPO_ROOT = STUDIO_DIR.parent
+MANIFEST_PATH = REPO_ROOT / "engine-manifest.json"
+COMFY_DIR = REPO_ROOT / "engine" / "ComfyUI"
+SCRIPTS_DIR = REPO_ROOT / "scripts"
+DEFAULT_OUTPUT_DIR = Path.home() / "Pictures" / "LocalAIStudio"
+FALLBACK_OUTPUT_DIR = Path.home() / "LocalAIStudio"
+LOCAL_FALLBACK_DIR = REPO_ROOT / "outputs"
+
+MAX_JSON_BODY_BYTES = 64 * 1024 * 1024
+MAX_DECODED_IMAGE_PIXELS = 64_000_000
+STREAM_CHUNK_BYTES = 64 * 1024
+MAX_JOB_HISTORY = 30
+PNG_RECIPE_KEY = "local_ai_studio_recipe"
+
+DEFAULT_IMAGE_CKPT = "sd_xl_base_1.0.safetensors"
+CONTROLNET_NAME = "controlnet-union-sdxl-promax.safetensors"
+UNION_TYPE_MAP: Dict[str, str] = {
+    "pose": "openpose",
+    "depth": "depth",
+    "edges": "canny/lineart/anime_lineart/mlsd",
+}
+SAMPLER_PRESETS: Dict[str, Tuple[str, str, str]] = {
+    "euler_a": ("euler_ancestral", "normal", "Euler Ancestral (Fast & Creative — Default)"),
+    "dpmpp_2m_sde_karras": ("dpmpp_2m_sde", "karras", "DPM++ 2M SDE Karras (Rich Detail & Lighting)"),
+    "dpmpp_2m_karras": ("dpmpp_2m", "karras", "DPM++ 2M Karras (Crisp & Clean Lines)"),
+    "euler_simple": ("euler", "simple", "Euler Simple (Smooth)"),
+    "uni_pc": ("uni_pc", "simple", "UniPC (Fast Convergence)"),
+}
+WAN_5B_UNET = "wan2.2_ti2v_5B_fp16.safetensors"
+WAN_5B_VAE = "wan2.2_vae.safetensors"
+WAN_14B_HIGH = "wan2.2_i2v_high_noise_14B_fp8_scaled.safetensors"
+WAN_14B_LOW = "wan2.2_i2v_low_noise_14B_fp8_scaled.safetensors"
+WAN_14B_VAE = "wan_2.1_vae.safetensors"
+WAN_14B_LORA_HIGH = "wan2.2_i2v_lightx2v_4steps_lora_v1_high_noise.safetensors"
+WAN_14B_LORA_LOW = "wan2.2_i2v_lightx2v_4steps_lora_v1_low_noise.safetensors"
+WAN_CLIP = "umt5_xxl_fp8_e4m3fn_scaled.safetensors"
+
+# Strict CSP: zero unsafe-inline, zero unsafe-eval
+HTML_CSP = (
+    "default-src 'none'; "
+    "script-src 'self'; "
+    "style-src 'self'; "
+    "img-src 'self' data: blob:; "
+    "media-src 'self' blob:; "
+    "connect-src 'self'; "
+    "frame-ancestors 'none'; "
+    "base-uri 'self'; "
+    "form-action 'self'"
+)
+
+PRESETS: Dict[str, Dict[str, str]] = {
+    "anime_illustration": {
+        "label": "Anime Illustration (SDXL / Illustrious)",
+        "prefix": "masterpiece, best quality, newest, absurdres, highres, vibrant anime illustration, glossy cel shading, expressive eyes, detailed outfit, ",
+        "negative": "lowres, worst quality, bad quality, bad anatomy, bad hands, extra fingers, deformed, blurry, watermark, signature, text, username, ugly, jpeg artifacts, monochrome",
+    },
+    "hero_portrait": {
+        "label": "Fantasy Heroine Portrait (Cinematic)",
+        "prefix": "masterpiece, best quality, newest, absurdres, highres, glossy anime cel shading, dramatic rim lighting, dynamic portrait, 1girl, solo, intricate fantasy attire, vibrant atmosphere, ",
+        "negative": "lowres, bad anatomy, bad hands, text, error, missing fingers, extra digit, fewer digits, cropped, worst quality, low quality, normal quality, jpeg artifacts, signature, watermark, username, blurry, 3d, realistic, multiple girls, chibi",
+    },
+    "scenery": {
+        "label": "Anime Scenery / Stage",
+        "prefix": "masterpiece, best quality, newest, absurdres, no humans, scenery, lush hand-painted anime fantasy background art, vibrant rich lighting, cinematic fantasy world design, ",
+        "negative": "1girl, 1boy, human, person, character, text, ui, hud, watermark, signature, blurry, lowres, worst quality, dark, murky, photo, 3d render",
+    },
+    "sprite": {
+        "label": "Game Character Sprite",
+        "prefix": "masterpiece, best quality, newest, absurdres, 1girl, solo, full body standing pose, anime RPG game character art, vibrant colors, crisp clean outlines, plain solid dark navy background, ",
+        "negative": "multiple girls, cropped, cut off, busy background, scenery, text, watermark, blurry, lowres, worst quality, bad anatomy",
+    },
+    "photoreal": {
+        "label": "Photorealistic / Cinematic",
+        "prefix": "photorealistic, ultra detailed photography, natural skin texture, cinematic lighting, shallow depth of field, sharp focus, 8k, ",
+        "negative": "anime, cartoon, 3d render, cgi, illustration, lowres, worst quality, bad anatomy, deformed, extra fingers, blurry, watermark, text",
+    },
+    "raw": {
+        "label": "Raw Prompt (No Auto-Tags)",
+        "prefix": "",
+        "negative": "lowres, worst quality, blurry, watermark, text",
+    },
+}
+
+ASPECT_MAP: Dict[str, Tuple[int, int]] = {
+    "portrait": (864, 1152),
+    "landscape": (1216, 832),
+    "wide": (1344, 768),
+    "square": (1024, 1024),
+}
+
+FORBIDDEN_DIR_PARTS = {".git", ".ssh", ".gnupg", ".aws", ".kube"}
+
+
+def load_manifest() -> Dict[str, Any]:
+    if MANIFEST_PATH.is_file():
+        try:
+            return json.loads(MANIFEST_PATH.read_text(encoding="utf-8"))
+        except Exception:
+            pass
+    return {"studio_version": "0.2.0", "comfyui": {}, "packs": {}, "transformers_models": {}}
+
+
+STUDIO_VERSION = str(load_manifest().get("studio_version", "0.2.0"))
+
+
+def settings_path() -> Path:
+    return Path(os.environ.get("STUDIO_SETTINGS_PATH", str(STUDIO_DIR / "settings.json")))
+
+
+def safe_int(val: Any, default: int, lo: int, hi: int) -> int:
+    try:
+        if val is None or val == "" or isinstance(val, bool):
+            return default
+        n = int(val)
+    except (TypeError, ValueError):
+        return default
+    return max(lo, min(hi, n))
+
+
+def safe_float(val: Any, default: float, lo: float, hi: float) -> float:
+    try:
+        if val is None or val == "" or isinstance(val, bool):
+            return default
+        x = float(val)
+        if x != x:
+            return default
+    except (TypeError, ValueError):
+        return default
+    return max(lo, min(hi, x))
+
+
+def snap_wan_frames(raw_frames: Any, default: int = 81) -> int:
+    f = safe_int(raw_frames, default, 17, 121)
+    return ((f - 1) // 4) * 4 + 1
+
+
+def _is_within(child: Path, parent: Path) -> bool:
+    try:
+        child.relative_to(parent)
+        return True
+    except ValueError:
+        return False
+
+
+def validate_safe_output_dir(candidate: Path) -> Path:
+    p = candidate.expanduser().resolve()
+    if p.exists() and not p.is_dir():
+        raise ValueError("Target path points to a file, not a directory.")
+    if p.parent == p:
+        raise ValueError("Cannot use a filesystem root directory as the Output Folder.")
+
+    lower_parts = {part.lower() for part in p.parts}
+    if lower_parts & FORBIDDEN_DIR_PARTS:
+        raise ValueError("Cannot use a hidden credential or .git directory as the Output Folder.")
+
+    comfy_resolved = COMFY_DIR.resolve()
+    git_resolved = (REPO_ROOT / ".git").resolve()
+    if _is_within(p, comfy_resolved) or _is_within(p, git_resolved):
+        raise ValueError("Output Folder cannot be inside engine/ComfyUI or .git.")
+
+    if os.name == "nt":
+        protected_roots = [
+            os.environ.get("SystemRoot", r"C:\Windows"),
+            os.environ.get("ProgramFiles", r"C:\Program Files"),
+            os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)"),
+        ]
+        for root_str in protected_roots:
+            if root_str:
+                rp = Path(root_str).resolve()
+                if p == rp or _is_within(p, rp):
+                    raise ValueError(f"Output Folder cannot be inside system directory {rp}.")
+    else:
+        for sys_prefix in ("/etc", "/bin", "/sbin", "/usr", "/boot", "/proc", "/sys", "/dev"):
+            sp = Path(sys_prefix)
+            if p == sp or _is_within(p, sp):
+                raise ValueError(f"Output Folder cannot be inside system directory {sp}.")
+
+    return p
+
+
+def _ensure_writable_dir(candidate: Path) -> bool:
+    try:
+        safe = validate_safe_output_dir(candidate)
+        safe.mkdir(parents=True, exist_ok=True)
+        return safe.is_dir()
+    except Exception:
+        return False
+
+
+def load_settings() -> Dict[str, Any]:
+    sp = settings_path()
+    if sp.exists():
+        try:
+            data = json.loads(sp.read_text(encoding="utf-8-sig"))
+            if isinstance(data, dict) and data.get("output_dir"):
+                cand = Path(str(data["output_dir"]))
+                if _ensure_writable_dir(cand):
+                    return {"output_dir": str(cand.expanduser().resolve())}
+        except Exception:
+            pass
+    for candidate in (DEFAULT_OUTPUT_DIR, FALLBACK_OUTPUT_DIR, LOCAL_FALLBACK_DIR):
+        if _ensure_writable_dir(candidate):
+            return {"output_dir": str(candidate.resolve())}
+    fallback = (REPO_ROOT / "outputs").resolve()
+    fallback.mkdir(parents=True, exist_ok=True)
+    return {"output_dir": str(fallback)}
+
+
+def save_settings(settings: Dict[str, Any]) -> None:
+    sp = settings_path()
+    sp.parent.mkdir(parents=True, exist_ok=True)
+    tmp_path = sp.parent / f".tmp_{sp.name}"
+    tmp_path.write_text(json.dumps(settings, indent=2), encoding="utf-8")
+    os.replace(str(tmp_path), str(sp))
+
+
+_SETTINGS_LOCK = threading.Lock()
+_SETTINGS_CACHE: Optional[Dict[str, Any]] = None
+_SETTINGS_CACHE_PATH: Optional[Path] = None
+
+
+def _active_settings() -> Dict[str, Any]:
+    global _SETTINGS_CACHE, _SETTINGS_CACHE_PATH
+    sp = settings_path()
+    if _SETTINGS_CACHE is None or _SETTINGS_CACHE_PATH != sp:
+        _SETTINGS_CACHE = load_settings()
+        _SETTINGS_CACHE_PATH = sp
+    return _SETTINGS_CACHE
+
+
+def get_output_dir() -> Path:
+    with _SETTINGS_LOCK:
+        p = Path(_active_settings()["output_dir"])
+    p.mkdir(parents=True, exist_ok=True)
+    return p
+
+
+def set_output_dir(new_dir: str) -> Path:
+    global _SETTINGS_CACHE, _SETTINGS_CACHE_PATH
+    p = validate_safe_output_dir(Path(new_dir))
+    p.mkdir(parents=True, exist_ok=True)
+    with _SETTINGS_LOCK:
+        st = _active_settings()
+        st["output_dir"] = str(p)
+        save_settings(st)
+        _SETTINGS_CACHE = st
+        _SETTINGS_CACHE_PATH = settings_path()
+    return p
+
+
+def resolve_output_media_path(
+    raw_path: str,
+    allowed_exts: Set[str],
+    extra_allowed_dir: Optional[Path] = None,
+) -> Tuple[Optional[Path], int, str]:
+    if not raw_path:
+        return None, 400, "Missing file path."
+    try:
+        out_dir = get_output_dir().resolve()
+        fpath = Path(raw_path).resolve()
+    except Exception:
+        return None, 400, "Invalid file path."
+    allowed_roots = [out_dir]
+    if extra_allowed_dir is not None:
+        allowed_roots.append(extra_allowed_dir.resolve())
+    in_allowed = any(r in fpath.parents for r in allowed_roots)
+    if not in_allowed or fpath.name.startswith(".") or fpath.suffix.lower() not in allowed_exts:
+        return None, 403, "Access restricted to media files inside the active Output Folder."
+    if not fpath.is_file():
+        return None, 404, "File not found."
+    return fpath, 200, ""
+
+
+def list_checkpoints() -> List[str]:
+    d = COMFY_DIR / "models" / "checkpoints"
+    if not d.is_dir():
+        return []
+    return sorted(
+        [p.name for p in d.iterdir() if p.is_file() and not p.name.startswith(".") and p.suffix.lower() in {".safetensors", ".ckpt"}]
+    )
+
+
+def list_user_loras() -> List[str]:
+    d = COMFY_DIR / "models" / "loras"
+    if not d.is_dir():
+        return []
+    builtin = {WAN_14B_LORA_HIGH, WAN_14B_LORA_LOW}
+    return sorted(
+        [p.name for p in d.iterdir() if p.is_file() and not p.name.startswith(".") and p.suffix.lower() == ".safetensors" and p.name not in builtin]
+    )
+
+
+def resolve_wan14b_lora_pair(lora_name: str, avail_loras: List[str]) -> Tuple[str, str, bool]:
+    avail_set = set(avail_loras)
+    token_pairs = [
+        ("high_noise", "low_noise"),
+        ("HIGH_NOISE", "LOW_NOISE"),
+        ("HighNoise", "LowNoise"),
+        ("highnoise", "lownoise"),
+        ("high-noise", "low-noise"),
+        ("_high.", "_low."),
+        ("-high.", "-low."),
+        ("_high_", "_low_"),
+        ("-high-", "-low-"),
+    ]
+    for hi_tok, lo_tok in token_pairs:
+        if hi_tok in lora_name:
+            cand_low = lora_name.replace(hi_tok, lo_tok, 1)
+            if cand_low in avail_set and cand_low != lora_name:
+                return lora_name, cand_low, True
+        if lo_tok in lora_name:
+            cand_high = lora_name.replace(lo_tok, hi_tok, 1)
+            if cand_high in avail_set and cand_high != lora_name:
+                return cand_high, lora_name, True
+    return lora_name, lora_name, False
+
+
+def list_gallery_files(folder: Path, limit: int = 36) -> List[Dict[str, Any]]:
+    if not folder.exists():
+        return []
+    exts = {".png", ".jpg", ".jpeg", ".webp", ".mp4"}
+    items = [p for p in folder.iterdir() if p.is_file() and not p.name.startswith(".") and p.suffix.lower() in exts]
+    items.sort(key=lambda p: p.stat().st_mtime, reverse=True)
+    out = []
+    for p in items[:limit]:
+        try:
+            st = p.stat()
+        except OSError:
+            continue
+        kind = "video" if p.suffix.lower() == ".mp4" else "image"
+        out.append({
+            "kind": kind,
+            "filename": p.name,
+            "path": str(p),
+            "has_recipe": p.suffix.lower() == ".png",
+            "size_kb": round(st.st_size / 1024.0, 1),
+            "mtime": datetime.fromtimestamp(st.st_mtime).strftime("%Y-%m-%d %H:%M"),
+        })
+    return out
+
+
+def _read_safetensors_embedded_license(path: Path) -> Optional[str]:
+    if path.suffix.lower() != ".safetensors" or not path.is_file():
+        return None
+    try:
+        with path.open("rb") as f:
+            raw_len = f.read(8)
+            if len(raw_len) < 8:
+                return None
+            hdr_len = struct.unpack("<Q", raw_len)[0]
+            if hdr_len == 0 or hdr_len > 16 * 1024 * 1024:
+                return None
+            hdr = json.loads(f.read(hdr_len).decode("utf-8"))
+        meta = hdr.get("__metadata__") if isinstance(hdr, dict) else None
+        if isinstance(meta, dict):
+            for k in ("modelspec.license", "license", "ss_license"):
+                val = str(meta.get(k, "") or "").strip()
+                if val:
+                    return val[:120]
+    except Exception:
+        pass
+    return None
+
+
+def collect_runtime_licenses() -> Dict[str, Any]:
+    """Return runtime-visible code, engine, pinned model, and custom user model license information."""
+    manifest = load_manifest()
+    models_dir = COMFY_DIR / "models"
+    items: List[Dict[str, Any]] = [
+        {
+            "component": f"Free, Local & Uncensored AI Studio (v{STUDIO_VERSION})",
+            "category": "Application Code",
+            "license": "GPL-3.0",
+            "url": "https://www.gnu.org/licenses/gpl-3.0.html",
+            "installed": True,
+        },
+        {
+            "component": "ComfyUI Execution Backend",
+            "category": "Engine Code",
+            "license": manifest.get("comfyui", {}).get("license", "GPL-3.0"),
+            "url": manifest.get("comfyui", {}).get("license_url", "https://github.com/Comfy-Org/ComfyUI"),
+            "installed": (COMFY_DIR / "nodes.py").is_file(),
+        },
+    ]
+
+    known_locals: Set[str] = set()
+    seen_files: Set[str] = set()
+    for pack_id, pinfo in manifest.get("packs", {}).items():
+        for f in pinfo.get("files", []):
+            loc = f["local"]
+            known_locals.add(Path(loc).name)
+            if loc in seen_files:
+                continue
+            seen_files.add(loc)
+            fp = models_dir / loc
+            items.append({
+                "component": Path(loc).name,
+                "category": f"Model Pack ({pack_id})",
+                "license": f.get("license", "Upstream Model License"),
+                "url": f.get("license_url", f"https://huggingface.co/{f['repo']}"),
+                "installed": fp.is_file(),
+            })
+
+    for tf_cfg in manifest.get("transformers_models", {}).values():
+        items.append({
+            "component": tf_cfg.get("title", tf_cfg.get("repo", "Preprocessor")),
+            "category": "Preprocessor Model",
+            "license": tf_cfg.get("license", "Apache-2.0"),
+            "url": tf_cfg.get("license_url", ""),
+            "installed": True,
+        })
+
+    for ckpt in list_checkpoints():
+        if ckpt not in known_locals:
+            cpath = models_dir / "checkpoints" / ckpt
+            emb = _read_safetensors_embedded_license(cpath)
+            fmt_note = " (Warning: .ckpt pickle format — prefer .safetensors)" if ckpt.lower().endswith(".ckpt") else ""
+            items.append({
+                "component": ckpt,
+                "category": "User Checkpoint",
+                "license": (emb or "User-supplied checkpoint — verify creator's license") + fmt_note,
+                "url": "",
+                "installed": True,
+            })
+
+    for lora in list_user_loras():
+        if lora not in known_locals:
+            lpath = models_dir / "loras" / lora
+            emb = _read_safetensors_embedded_license(lpath)
+            items.append({
+                "component": lora,
+                "category": "User LoRA",
+                "license": emb or "User-supplied LoRA — verify creator's license",
+                "url": "",
+                "installed": True,
+            })
+
+    return {
+        "version": STUDIO_VERSION,
+        "items": items,
+    }

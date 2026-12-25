@@ -4,6 +4,7 @@ CPU-only (0 GPU VRAM) ControlNet preprocessors for Local AI Studio:
 - depth : Depth-Anything-V2-Small-hf (HuggingFace transformers) -> 3D depth silhouette
 - edges : OpenCV soft Canny edge contours
 """
+import json
 import math
 import threading
 from pathlib import Path
@@ -14,11 +15,20 @@ import numpy as np
 from PIL import Image
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
+MANIFEST_PATH = REPO_ROOT / "engine-manifest.json"
 COMFY_DIR = REPO_ROOT / "engine" / "ComfyUI"
 DWPOSE_DIR = COMFY_DIR / "models" / "controlnet" / "preprocessors" / "dwpose"
 YOLOX_PATH = DWPOSE_DIR / "yolox_l.onnx"
 DWPOSE_PATH = DWPOSE_DIR / "dw-ll_ucoco_384.onnx"
 DEPTH_MODEL_ID = "depth-anything/Depth-Anything-V2-Small-hf"
+
+
+def _pinned_depth_revision() -> str:
+    try:
+        data = json.loads(MANIFEST_PATH.read_text(encoding="utf-8"))
+        return str(data.get("transformers_models", {}).get("depth", {}).get("revision") or "")
+    except Exception:
+        return ""
 
 _LOCK = threading.Lock()
 _YOLOX_SESS = None
@@ -105,12 +115,13 @@ def _get_depth_model():
         if _DEPTH_PROC is None or _DEPTH_MODEL is None:
             from transformers import AutoImageProcessor, AutoModelForDepthEstimation
 
+            rev = _pinned_depth_revision() or None
             try:
-                _DEPTH_PROC = AutoImageProcessor.from_pretrained(DEPTH_MODEL_ID, local_files_only=True)
-                _DEPTH_MODEL = AutoModelForDepthEstimation.from_pretrained(DEPTH_MODEL_ID, local_files_only=True)
+                _DEPTH_PROC = AutoImageProcessor.from_pretrained(DEPTH_MODEL_ID, revision=rev, local_files_only=True)
+                _DEPTH_MODEL = AutoModelForDepthEstimation.from_pretrained(DEPTH_MODEL_ID, revision=rev, local_files_only=True)
             except Exception:
-                _DEPTH_PROC = AutoImageProcessor.from_pretrained(DEPTH_MODEL_ID)
-                _DEPTH_MODEL = AutoModelForDepthEstimation.from_pretrained(DEPTH_MODEL_ID)
+                _DEPTH_PROC = AutoImageProcessor.from_pretrained(DEPTH_MODEL_ID, revision=rev)
+                _DEPTH_MODEL = AutoModelForDepthEstimation.from_pretrained(DEPTH_MODEL_ID, revision=rev)
             _DEPTH_MODEL.eval()
     return _DEPTH_PROC, _DEPTH_MODEL
 

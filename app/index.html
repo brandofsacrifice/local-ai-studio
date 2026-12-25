@@ -4,207 +4,55 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>Free, Local &amp; Uncensored AI Studio — Image Gen &amp; Video Gen</title>
-<style>
-  :root {
-    --bg: #0b0e19;
-    --panel: #131829;
-    --panel-2: #192036;
-    --border: #2b3554;
-    --gold: #f5c86b;
-    --cyan: #38bdf8;
-    --pink: #f472b6;
-    --green: #34d399;
-    --text: #f1f5f9;
-    --muted: #94a3b8;
-  }
-  * { box-sizing: border-box; }
-  body {
-    margin: 0;
-    font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
-    background: radial-gradient(circle at top right, #1b1738 0%, var(--bg) 52%);
-    color: var(--text);
-    min-height: 100vh;
-  }
-  header {
-    display: flex; align-items: center; justify-content: space-between; gap: 16px;
-    padding: 14px 24px;
-    background: rgba(13, 17, 32, 0.92);
-    border-bottom: 1px solid var(--border);
-    position: sticky; top: 0; z-index: 20; backdrop-filter: blur(10px);
-  }
-  .brand { font-size: 18px; font-weight: 700; letter-spacing: 0.4px; color: var(--gold); }
-  .gpu-pill {
-    font-size: 12px; padding: 5px 11px; border-radius: 999px;
-    background: rgba(52, 211, 153, 0.14); border: 1px solid rgba(52, 211, 153, 0.4); color: var(--green);
-  }
-  .gpu-pill.offline {
-    background: rgba(244, 63, 94, 0.14); border-color: rgba(244, 63, 94, 0.45); color: #fda4af;
-  }
-  main { max-width: 1280px; margin: 0 auto; padding: 20px 24px 48px; display: grid; gap: 18px; }
-  .card {
-    background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 16px 18px;
-    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
-  }
-  .folder-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
-  .folder-bar label { font-size: 12px; font-weight: 700; color: var(--gold); text-transform: uppercase; letter-spacing: 0.5px; }
-  .folder-bar input {
-    flex: 1; min-width: 280px; padding: 9px 12px; border-radius: 8px;
-    border: 1px solid var(--border); background: #0c1020; color: var(--text); font-size: 13px;
-  }
-  button {
-    cursor: pointer; border-radius: 8px; border: 1px solid var(--border);
-    background: var(--panel-2); color: var(--text); padding: 9px 14px; font-size: 13px; font-weight: 600;
-    transition: transform 0.12s ease, border-color 0.15s ease, background 0.15s ease;
-  }
-  button:hover { border-color: var(--gold); background: #232c48; }
-  button:active { transform: scale(0.98); }
-  button.primary {
-    background: linear-gradient(135deg, #c084fc 0%, #ec4899 100%);
-    border: none; color: #fff; padding: 12px 22px; font-size: 15px;
-  }
-  button.primary:hover { filter: brightness(1.08); }
-  button.secondary { background: rgba(56, 189, 248, 0.15); border-color: rgba(56, 189, 248, 0.5); color: #bae6fd; }
-  button.accent { background: rgba(192, 132, 252, 0.15); border-color: rgba(192, 132, 252, 0.5); color: #e9d5ff; }
-  button.danger { background: rgba(244, 63, 94, 0.14); border-color: rgba(244, 63, 94, 0.45); color: #fda4af; }
-  button.danger:hover { background: rgba(244, 63, 94, 0.28); border-color: #fb7185; color: #fff; }
-  button.danger.armed { background: #e11d48; border-color: #fda4af; color: #fff; }
-  .mode-tabs { display: flex; gap: 8px; margin-bottom: 14px; }
-  .mode-tab { padding: 9px 18px; border-radius: 8px; font-size: 14px; }
-  .mode-tab.active { background: rgba(245, 200, 107, 0.16); border-color: var(--gold); color: var(--gold); }
-  textarea {
-    width: 100%; min-height: 92px; padding: 13px 15px; border-radius: 10px;
-    border: 1px solid var(--border); background: #0b0f1e; color: var(--text);
-    font-size: 15px; line-height: 1.45; resize: vertical; font-family: inherit;
-  }
-  textarea:focus { outline: none; border-color: var(--pink); }
-  .chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; align-items: center; }
-  .chip {
-    font-size: 12px; padding: 4px 10px; border-radius: 999px;
-    background: #101628; border: 1px solid #334155; color: #cbd5e1;
-  }
-  .chip strong { color: var(--gold); }
-  .chip.active-badge {
-    background: rgba(244, 114, 182, 0.16); border-color: rgba(244, 114, 182, 0.55); color: #fbcfe8;
-  }
-  .controls-row { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin-top: 14px; }
-  .field { display: flex; flex-direction: column; gap: 4px; }
-  .field label { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.4px; }
-  select, input[type="number"], input[type="text"] {
-    padding: 8px 10px; border-radius: 8px; border: 1px solid var(--border);
-    background: #0c1020; color: var(--text); font-size: 13px;
-  }
-  .examples { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
-  .ex-pill {
-    font-size: 12px; padding: 5px 10px; border-radius: 999px;
-    background: rgba(148, 163, 184, 0.1); border: 1px solid rgba(148, 163, 184, 0.25); color: #cbd5e1;
-  }
-  .job-list { display: grid; gap: 8px; }
-  .job-item {
-    background: #0e1324; border: 1px solid #26314f; border-radius: 9px; padding: 10px 14px;
-    display: flex; flex-direction: column; gap: 6px;
-  }
-  .job-top { display: flex; justify-content: space-between; font-size: 13px; }
-  .bar-bg { height: 7px; border-radius: 999px; background: #1e293b; overflow: hidden; }
-  .bar-fill { height: 100%; background: linear-gradient(90deg, var(--cyan), var(--pink)); transition: width 0.2s ease; }
-  .gallery-grid {
-    display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 14px;
-  }
-  .media-card {
-    background: #0e1324; border: 1px solid #26314f; border-radius: 10px; overflow: hidden;
-    display: flex; flex-direction: column;
-  }
-  .media-thumb {
-    width: 100%; aspect-ratio: 3 / 4; object-fit: cover; background: #070a14; cursor: pointer;
-  }
-  .media-thumb.video { aspect-ratio: 4 / 3; object-fit: contain; }
-  .media-meta { padding: 10px; display: flex; flex-direction: column; gap: 8px; }
-  .media-name { font-size: 11px; color: var(--muted); word-break: break-all; }
-  .media-actions { display: flex; gap: 5px; flex-wrap: wrap; }
-  .media-actions button { flex: 1; min-width: 56px; padding: 6px 7px; font-size: 11.5px; }
-  .ref-box {
-    margin-top: 14px; padding: 12px 14px; border-radius: 10px;
-    background: #0e1326; border: 1px solid #2b3860;
-  }
-  .ref-header {
-    display: flex; justify-content: space-between; align-items: center; gap: 8px;
-    font-size: 12px; font-weight: 700; color: var(--cyan); letter-spacing: 0.4px; margin-bottom: 8px;
-  }
-  .ref-preview-row {
-    display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; margin: 10px 0;
-  }
-  .ref-preview-item {
-    background: #080b16; border: 1px solid #26314f; border-radius: 8px; padding: 8px; text-align: center;
-  }
-  .ref-preview-item span { display: block; font-size: 11px; color: var(--muted); margin-bottom: 6px; }
-  .ref-preview-item img { max-height: 170px; max-width: 100%; border-radius: 6px; object-fit: contain; }
-  .ref-controls { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 8px; }
-  .range-wrap { display: flex; align-items: center; gap: 8px; }
-  .range-wrap input[type="range"] { width: 130px; accent-color: var(--pink); }
-  .pro-drawer {
-    margin-top: 12px; padding: 10px 14px; border-radius: 10px;
-    background: #0d1222; border: 1px solid #253052; font-size: 12px; color: var(--muted);
-  }
-  .pro-drawer summary {
-    cursor: pointer; font-weight: 600; color: #cbd5e1; user-select: none;
-    display: flex; align-items: center; gap: 8px; list-style: none;
-  }
-  .pro-drawer summary::-webkit-details-marker { display: none; }
-  .pro-drawer summary::before { content: '▸'; color: var(--gold); font-size: 13px; transition: transform 0.15s ease; }
-  .pro-drawer[open] summary::before { transform: rotate(90deg); }
-  .remix-slot {
-    display: flex; flex-wrap: wrap; gap: 12px; align-items: center;
-    padding: 10px 12px; border-radius: 8px; background: #090d1a; border: 1px dashed #3b4b75; margin-top: 10px;
-  }
-  .remix-slot img { max-height: 86px; border-radius: 6px; border: 1px solid var(--border); }
-  .hidden { display: none !important; }
-  .dropzone {
-    border: 2px dashed #3b4b75; border-radius: 10px; padding: 18px; text-align: center;
-    background: #0b0f1e; color: var(--muted); cursor: pointer; margin-bottom: 12px;
-    transition: border-color 0.15s ease, background 0.15s ease, color 0.15s ease;
-  }
-  .dropzone:hover { border-color: var(--cyan); color: var(--text); }
-  .dropzone.dragover { border-color: var(--pink); background: rgba(236, 72, 153, 0.14); color: var(--text); }
-  .dropzone img { max-height: 220px; border-radius: 8px; margin-top: 10px; pointer-events: none; }
-  .status-msg { font-size: 12px; color: var(--green); margin-top: 8px; min-height: 16px; }
-  .status-msg.err { color: #fb7185; }
-  #lightbox {
-    position: fixed; inset: 0; background: rgba(4, 6, 14, 0.88); z-index: 99;
-    display: flex; align-items: center; justify-content: center; padding: 24px;
-  }
-  #lightbox img, #lightbox video { max-width: 92vw; max-height: 88vh; border-radius: 10px; border: 1px solid var(--gold); }
-</style>
+<link rel="stylesheet" href="/static/app.css" />
+<script src="/static/app.js" defer></script>
 </head>
 <body>
 <header>
   <div class="brand">FREE, LOCAL &amp; UNCENSORED AI STUDIO &nbsp;•&nbsp; Image Gen, ControlNet Pose &amp; Wan 2.2 Video Gen</div>
-  <div class="gpu-pill" id="gpuPill">Connecting to local GPU...</div>
+  <div class="header-right">
+    <button type="button" class="header-btn secondary" id="btnDoctor">Doctor</button>
+    <button type="button" class="header-btn" id="btnLicenses">Licenses • v0.2.0</button>
+    <div class="gpu-pill" id="gpuPill">Connecting to local GPU...</div>
+  </div>
 </header>
 
 <main>
+  <!-- Optional First-Run / Missing-Model Self-Diagnosis Banner -->
+  <section class="card diag-banner hidden" id="setupBanner">
+    <div class="section-head">
+      <div>
+        <strong>No checkpoints or video models detected yet.</strong>
+        Run <code>python scripts/download_models.py --pack recommended</code> or drop any <code>.safetensors</code> checkpoint into <code>engine/ComfyUI/models/checkpoints/</code>.
+      </div>
+      <button type="button" class="secondary btn-compact" id="btnBannerDoctor">Run Doctor</button>
+    </div>
+  </section>
+
   <!-- 1. Custom Output Folder Picker -->
   <section class="card folder-bar">
     <label for="folderInput">Output Folder:</label>
     <input id="folderInput" type="text" placeholder="Choose or paste any output folder path..." />
-    <button class="secondary" onclick="browseFolder()">Browse Folder...</button>
-    <button onclick="saveFolderManual()">Save Path</button>
-    <button onclick="openFolder()">Open in Explorer</button>
+    <button type="button" class="secondary" id="btnBrowseFolder">Browse Folder...</button>
+    <button type="button" id="btnSaveFolder">Save Path</button>
+    <button type="button" id="btnOpenFolder">Open in Explorer</button>
   </section>
 
   <!-- 2. Natural-Language Prompt Composer (Image Gen + Video Animation) -->
   <section class="card">
     <div class="mode-tabs">
-      <button class="mode-tab active" id="tabImg" onclick="setMode('image')">Image Generation (SDXL • ~4s/img)</button>
-      <button class="mode-tab" id="tabVid" onclick="setMode('video')">Animate Image to Video (Wan 2.2 14B / 5B)</button>
+      <button type="button" class="mode-tab active" id="tabImg">Image Generation (SDXL • ~4s/img)</button>
+      <button type="button" class="mode-tab" id="tabVid">Animate Image to Video (Wan 2.2 14B / 5B)</button>
     </div>
 
     <!-- IMAGE MODE -->
     <div id="panelImage">
-      <textarea id="promptInput" placeholder="Just type naturally! (Ctrl+Enter to generate) Example: generate me 3 anime fantasy knights in silver armor under golden sunlight" oninput="scheduleParse()"></textarea>
+      <textarea id="promptInput" placeholder="Just type naturally! (Ctrl+Enter to generate) Example: generate me 3 anime fantasy knights in silver armor under golden sunlight"></textarea>
       <div class="examples">
-        <button class="ex-pill" type="button" onclick="useExampleWithPreset('generate me 2 silver-haired valkyrie knights in crimson and gold fantasy armor, feathered cape, sunset sky citadel', 'hero_portrait')">2 valkyrie knights (fantasy citadel)</button>
-        <button class="ex-pill" type="button" onclick="useExampleWithPreset('generate me 3 anime heroines in crimson evening gowns on a moonlit balcony', 'anime_illustration')">3 anime heroines (evening gowns)</button>
-        <button class="ex-pill" type="button" onclick="useExampleWithPreset('create 2 cyberpunk street racers in neon Tokyo rain at night', 'hero_portrait')">2 cyberpunk racers (neon rain)</button>
-        <button class="ex-pill" type="button" onclick="useExampleWithPreset('make a wide sunlit floating fantasy cathedral above golden clouds, scenery only', 'scenery')">Wide sunlit fantasy castle</button>
+        <button class="ex-pill" type="button" data-preset="hero_portrait" data-prompt="generate me 2 silver-haired valkyrie knights in crimson and gold fantasy armor, feathered cape, sunset sky citadel">2 valkyrie knights (fantasy citadel)</button>
+        <button class="ex-pill" type="button" data-preset="anime_illustration" data-prompt="generate me 3 anime heroines in crimson evening gowns on a moonlit balcony">3 anime heroines (evening gowns)</button>
+        <button class="ex-pill" type="button" data-preset="hero_portrait" data-prompt="create 2 cyberpunk street racers in neon Tokyo rain at night">2 cyberpunk racers (neon rain)</button>
+        <button class="ex-pill" type="button" data-preset="scenery" data-prompt="make a wide sunlit floating fantasy cathedral above golden clouds, scenery only">Wide sunlit fantasy castle</button>
       </div>
       <div class="chips" id="parsedChips">
         <span class="chip">Type anything above — auto-detects batch count &amp; aspect ratio!</span>
@@ -214,9 +62,9 @@
       <div class="ref-box" id="refBox">
         <div class="ref-header">
           <span>POSE / STRUCTURE REFERENCE (OPTIONAL — CONTROLNET UNION SDXL)</span>
-          <span id="refReadyPill" style="color:var(--muted); font-weight:600;">Checking model...</span>
+          <span id="refReadyPill" class="pill-neutral">Checking model...</span>
         </div>
-        <div class="dropzone" id="refDropzone" style="padding:12px; margin-bottom:8px;">
+        <div class="dropzone compact" id="refDropzone">
           <div id="refSourceLabel">Drag &amp; drop ANY pose picture here, click to pick from PC, or click <strong>Pose Ref</strong> on a gallery image!</div>
         </div>
         <input id="refFileInput" type="file" accept="image/*" class="hidden" />
@@ -231,37 +79,37 @@
           </div>
         </div>
         <div class="ref-controls">
-          <button type="button" class="secondary" onclick="document.getElementById('refFileInput').click()">Choose Pose Ref...</button>
-          <button type="button" onclick="clearPoseRef()">Clear Ref</button>
+          <button type="button" class="secondary" id="btnPickRef">Choose Pose Ref...</button>
+          <button type="button" id="btnClearRef">Clear Ref</button>
           <div class="field">
-            <label>Control Mode</label>
-            <select id="refModeSelect" onchange="refreshControlPreview()">
+            <label for="refModeSelect">Control Mode</label>
+            <select id="refModeSelect">
               <option value="pose" selected>Pose Skeleton (DWPose — Copy Pose Only)</option>
               <option value="depth">3D Depth Silhouette (Best for Extreme Poses)</option>
               <option value="edges">Outline Edges (Canny)</option>
             </select>
           </div>
           <div class="field">
-            <label>Lock Strength (<span id="refStrengthVal">0.80</span>)</label>
+            <label for="refStrengthSlider">Lock Strength (<span id="refStrengthVal">0.80</span>)</label>
             <div class="range-wrap">
-              <input id="refStrengthSlider" type="range" min="0.25" max="0.95" step="0.05" value="0.80" oninput="document.getElementById('refStrengthVal').textContent = Number(this.value).toFixed(2)" />
+              <input id="refStrengthSlider" type="range" min="0.25" max="0.95" step="0.05" value="0.80" />
             </div>
           </div>
         </div>
-        <div style="font-size:11px; color:var(--muted); margin-top:6px;">Tip: <strong>DWPose (0.75–0.85)</strong> copies only the pose skeleton (ignores outfits, hair &amp; UI text). <strong>3D Depth (0.55–0.65)</strong> copies the full 3D silhouette contour.</div>
+        <div class="sub-hint">Tip: <strong>DWPose (0.75–0.85)</strong> copies only the pose skeleton (ignores outfits, hair &amp; UI text). <strong>3D Depth (0.55–0.65)</strong> copies the full 3D silhouette contour.</div>
         <div id="refStatusMsg" class="status-msg"></div>
       </div>
 
       <div class="controls-row">
         <div class="field">
-          <label>Checkpoint</label>
+          <label for="ckptSelect">Checkpoint</label>
           <select id="ckptSelect">
             <option value="">Default Checkpoint</option>
           </select>
         </div>
         <div class="field">
-          <label>Style Preset</label>
-          <select id="presetSelect" onchange="scheduleParse()">
+          <label for="presetSelect">Style Preset</label>
+          <select id="presetSelect">
             <option value="anime_illustration">Anime Illustration (SDXL / Illustrious)</option>
             <option value="hero_portrait">Fantasy Heroine Portrait (Cinematic)</option>
             <option value="photoreal">Photorealistic / Cinematic</option>
@@ -271,22 +119,22 @@
           </select>
         </div>
         <div class="field">
-          <label>Optional LoRA</label>
+          <label for="imgLoraSelect">Optional LoRA</label>
           <select id="imgLoraSelect">
             <option value="">None</option>
           </select>
         </div>
         <div class="field">
-          <label>LoRA Str</label>
-          <input id="imgLoraStrength" type="number" min="0" max="1.5" step="0.05" value="0.80" style="width:74px" />
+          <label for="imgLoraStrength">LoRA Str</label>
+          <input id="imgLoraStrength" class="w-num-sm" type="number" min="0" max="1.5" step="0.05" value="0.80" />
         </div>
         <div class="field">
-          <label>Count (0 = Auto)</label>
-          <input id="countInput" type="number" min="0" max="8" value="0" style="width:92px" onchange="scheduleParse()" />
+          <label for="countInput">Count (0 = Auto)</label>
+          <input id="countInput" class="w-num-md" type="number" min="0" max="8" value="0" />
         </div>
         <div class="field">
-          <label>Aspect Ratio</label>
-          <select id="aspectSelect" onchange="scheduleParse(); refreshControlPreview();">
+          <label for="aspectSelect">Aspect Ratio</label>
+          <select id="aspectSelect">
             <option value="">Auto-Detect</option>
             <option value="portrait">Portrait (864×1152)</option>
             <option value="landscape">Landscape (1216×832)</option>
@@ -295,16 +143,16 @@
           </select>
         </div>
         <div class="field">
-          <label>Seed (0 = Random)</label>
-          <input id="seedInput" type="number" min="0" value="0" style="width:120px" />
+          <label for="seedInput">Seed (0 = Random)</label>
+          <input id="seedInput" class="w-num-lg" type="number" min="0" value="0" />
         </div>
-        <div style="flex:1"></div>
-        <button type="button" class="danger hidden" id="stopImgBtn" onclick="stopJob('')">Stop</button>
-        <button class="primary" onclick="generateImages()">Generate Images</button>
+        <div class="spacer"></div>
+        <button type="button" class="danger hidden" id="stopImgBtn">Stop</button>
+        <button type="button" class="primary" id="btnGenerateImg">Generate Images</button>
       </div>
       <div id="imgStatusMsg" class="status-msg"></div>
 
-      <!-- Zero-Clutter Collapsible Pro Controls (Img2Img Remix + Sampler/Steps/CFG + 2nd LoRA + Negative) -->
+      <!-- Collapsible Pro Studio Controls -->
       <details class="pro-drawer" id="proImageDetails">
         <summary>
           <span>Pro Studio Controls — Img2Img Remix, Sampler, Steps/CFG, 2nd LoRA &amp; Negative Prompt</span>
@@ -313,24 +161,24 @@
 
         <div class="remix-slot" id="remixDropzone">
           <img id="remixPreviewImg" class="hidden" alt="Remix source" />
-          <div style="flex:1; min-width:220px;">
-            <div style="font-weight:700; color:var(--pink); margin-bottom:3px;">IMG2IMG / REMIX VARIATIONS (OPTIONAL)</div>
+          <div class="remix-text">
+            <div class="remix-title">IMG2IMG / REMIX VARIATIONS (OPTIONAL)</div>
             <div id="remixSourceLabel">Drop an image here, pick from PC, or click <strong>Remix</strong> on any gallery card to create variations or restyle an image.</div>
           </div>
           <input id="remixFileInput" type="file" accept="image/*" class="hidden" />
-          <button type="button" class="secondary" onclick="event.stopPropagation(); document.getElementById('remixFileInput').click()">Choose Remix Image...</button>
-          <button type="button" onclick="event.stopPropagation(); clearRemixImage()">Clear Remix</button>
-          <div class="field" onclick="event.stopPropagation()">
-            <label>Variation Denoise (<span id="remixDenoiseVal">0.55</span>)</label>
+          <button type="button" class="secondary" id="btnPickRemix">Choose Remix Image...</button>
+          <button type="button" id="btnClearRemix">Clear Remix</button>
+          <div class="field">
+            <label for="remixDenoiseSlider">Variation Denoise (<span id="remixDenoiseVal">0.55</span>)</label>
             <div class="range-wrap">
-              <input id="remixDenoiseSlider" type="range" min="0.20" max="0.95" step="0.05" value="0.55" oninput="document.getElementById('remixDenoiseVal').textContent = Number(this.value).toFixed(2)" />
+              <input id="remixDenoiseSlider" type="range" min="0.20" max="0.95" step="0.05" value="0.55" />
             </div>
           </div>
         </div>
 
-        <div class="controls-row" style="margin-top:12px;">
+        <div class="controls-row">
           <div class="field">
-            <label>Sampler &amp; Scheduler</label>
+            <label for="samplerSelect">Sampler &amp; Scheduler</label>
             <select id="samplerSelect">
               <option value="euler_a" selected>Euler Ancestral (Fast &amp; Creative — Default)</option>
               <option value="dpmpp_2m_sde_karras">DPM++ 2M SDE Karras (Rich Detail &amp; Lighting)</option>
@@ -340,27 +188,27 @@
             </select>
           </div>
           <div class="field">
-            <label>Steps</label>
-            <input id="stepsInput" type="number" min="8" max="60" value="24" style="width:78px" />
+            <label for="stepsInput">Steps</label>
+            <input id="stepsInput" class="w-num-sm" type="number" min="8" max="60" value="24" />
           </div>
           <div class="field">
-            <label>CFG Scale</label>
-            <input id="cfgInput" type="number" min="1.0" max="15.0" step="0.5" value="6.0" style="width:82px" />
+            <label for="cfgInput">CFG Scale</label>
+            <input id="cfgInput" class="w-num-sm" type="number" min="1.0" max="15.0" step="0.5" value="6.0" />
           </div>
           <div class="field">
-            <label>2nd Stacked LoRA</label>
+            <label for="imgLora2Select">2nd Stacked LoRA</label>
             <select id="imgLora2Select">
               <option value="">None</option>
             </select>
           </div>
           <div class="field">
-            <label>2nd LoRA Str</label>
-            <input id="imgLora2Strength" type="number" min="0" max="1.5" step="0.05" value="0.70" style="width:78px" />
+            <label for="imgLora2Strength">2nd LoRA Str</label>
+            <input id="imgLora2Strength" class="w-num-sm" type="number" min="0" max="1.5" step="0.05" value="0.70" />
           </div>
         </div>
 
-        <div style="margin-top:10px; display:grid; gap:8px;">
-          <div id="compiledPreview" style="padding:8px 10px; background:#090d1a; border-radius:6px; color:#cbd5e1;"></div>
+        <div class="pro-stack">
+          <div id="compiledPreview" class="compiled-box"></div>
           <input id="negInput" type="text" placeholder="Optional custom negative prompt (leave blank for smart preset default)" />
         </div>
       </details>
@@ -375,35 +223,35 @@
       <input id="videoFileInput" type="file" accept="image/*" class="hidden" />
       <textarea id="motionInput" placeholder="Describe the motion in plain English (Ctrl+Enter to animate) — or use || between beats for multi-segment animations (e.g. smiling warmly and waving || turning slowly to look out over the sea)"></textarea>
       <div class="controls-row">
-        <button type="button" class="secondary" onclick="document.getElementById('videoFileInput').click()">Choose Image from PC...</button>
-        <button type="button" onclick="clearVideoImage()">Clear Image</button>
+        <button type="button" class="secondary" id="btnPickVidImg">Choose Image from PC...</button>
+        <button type="button" id="btnClearVidImg">Clear Image</button>
         <div class="field">
-          <label>Video Engine</label>
-          <select id="vidEngineSelect" onchange="onVidEngineChanged()">
+          <label for="vidEngineSelect">Video Engine</label>
+          <select id="vidEngineSelect">
             <option value="auto" selected>Auto (Best Installed)</option>
             <option value="wan_14b">Wan 2.2 14B I2V + LightX2V (Best Quality, 16GB+)</option>
             <option value="wan_5b">Wan 2.2 5B TI2V (Fast / Low VRAM)</option>
           </select>
         </div>
         <div class="field" id="vidStepsWrap">
-          <label>14B Speed / Detail</label>
+          <label for="vidStepsSelect">14B Speed / Detail</label>
           <select id="vidStepsSelect">
             <option value="4" selected>4 Steps (Fast ~45s)</option>
             <option value="8">8 Steps (Higher Detail ~80s)</option>
           </select>
         </div>
         <div class="field">
-          <label>Optional Motion LoRA</label>
+          <label for="vidLoraSelect">Optional Motion LoRA</label>
           <select id="vidLoraSelect">
             <option value="">None (Drop .safetensors in engine/ComfyUI/models/loras)</option>
           </select>
         </div>
         <div class="field">
-          <label>LoRA Str</label>
-          <input id="vidLoraStrength" type="number" min="0" max="1.5" step="0.05" value="0.80" style="width:74px" />
+          <label for="vidLoraStrength">LoRA Str</label>
+          <input id="vidLoraStrength" class="w-num-sm" type="number" min="0" max="1.5" step="0.05" value="0.80" />
         </div>
         <div class="field">
-          <label>Output Aspect</label>
+          <label for="videoOrientSelect">Output Aspect</label>
           <select id="videoOrientSelect">
             <option value="auto" selected>Auto (Match Image)</option>
             <option value="portrait">Portrait 480×832 (Characters)</option>
@@ -411,23 +259,23 @@
           </select>
         </div>
         <div class="field">
-          <label>Segment Length</label>
-          <select id="framesSelect" onchange="updateVideoDurationNote()">
+          <label for="framesSelect">Segment Length</label>
+          <select id="framesSelect">
             <option value="49">49 frames (~3.0s @ 16fps)</option>
             <option value="65">65 frames (~4.0s @ 16fps)</option>
             <option value="81" selected>81 frames (~5.0s @ 16fps)</option>
           </select>
         </div>
         <div class="field">
-          <label>Framerate</label>
-          <select id="vidFpsSelect" onchange="updateVideoDurationNote()">
+          <label for="vidFpsSelect">Framerate</label>
+          <select id="vidFpsSelect">
             <option value="16" selected>16 fps (Wan Native)</option>
             <option value="24">24 fps (Smoother / Shorter)</option>
           </select>
         </div>
         <div class="field">
-          <label>Auto-Chain Segments</label>
-          <select id="vidSegmentsSelect" onchange="updateVideoDurationNote()">
+          <label for="vidSegmentsSelect">Auto-Chain Segments</label>
+          <select id="vidSegmentsSelect">
             <option value="1" selected>1 segment (~5s)</option>
             <option value="2">2 segments (~10s)</option>
             <option value="3">3 segments (~15s)</option>
@@ -435,33 +283,33 @@
             <option value="12">12 segments (~60s / 1 min)</option>
           </select>
         </div>
-        <div style="flex:1"></div>
-        <button type="button" class="danger hidden" id="stopVidBtn" onclick="stopJob('')">Stop</button>
-        <button type="button" class="primary" id="animateBtn" onclick="generateVideo()">Animate to MP4 Video</button>
+        <div class="spacer"></div>
+        <button type="button" class="danger hidden" id="stopVidBtn">Stop</button>
+        <button type="button" class="primary" id="animateBtn">Animate to MP4 Video</button>
       </div>
-      <div style="font-size:11px; color:var(--cyan); margin-top:6px;" id="vidDurationNote"></div>
-      <div style="font-size:11px; color:var(--muted); margin-top:6px;" id="vidEngineStatusNote">Wan 2.2 14B FP8 offloads between High-Noise &amp; Low-Noise stages automatically so it fits cleanly in 16 GB VRAM.</div>
+      <div class="cyan-note" id="vidDurationNote"></div>
+      <div class="sub-hint" id="vidEngineStatusNote">Wan 2.2 14B FP8 offloads between High-Noise &amp; Low-Noise stages automatically so it fits cleanly in 16 GB VRAM.</div>
       <div id="videoStatusMsg" class="status-msg"></div>
 
       <details class="pro-drawer" id="proVideoDetails">
         <summary><span>Pro Video Controls — Fixed Seed, 2nd Stacked Motion LoRA &amp; Custom Negative Prompt</span></summary>
-        <div class="controls-row" style="margin-top:10px;">
+        <div class="controls-row">
           <div class="field">
-            <label>Video Seed (0 = Random)</label>
-            <input id="vidSeedInput" type="number" min="0" value="0" style="width:140px" />
+            <label for="vidSeedInput">Video Seed (0 = Random)</label>
+            <input id="vidSeedInput" class="w-num-lg" type="number" min="0" value="0" />
           </div>
           <div class="field">
-            <label>2nd Stacked Motion LoRA</label>
+            <label for="vidLora2Select">2nd Stacked Motion LoRA</label>
             <select id="vidLora2Select">
               <option value="">None</option>
             </select>
           </div>
           <div class="field">
-            <label>2nd LoRA Str</label>
-            <input id="vidLora2Strength" type="number" min="0" max="1.5" step="0.05" value="0.70" style="width:80px" />
+            <label for="vidLora2Strength">2nd LoRA Str</label>
+            <input id="vidLora2Strength" class="w-num-sm" type="number" min="0" max="1.5" step="0.05" value="0.70" />
           </div>
-          <div class="field" style="flex:1; min-width:240px;">
-            <label>Custom Video Negative Prompt</label>
+          <div class="field field-grow">
+            <label for="vidNegInput">Custom Video Negative Prompt</label>
             <input id="vidNegInput" type="text" placeholder="Leave blank for anti-flicker / anti-artifact default" />
           </div>
         </div>
@@ -471,880 +319,26 @@
 
   <!-- 3. Active & Recent GPU Jobs -->
   <section class="card" id="jobsCard">
-    <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; margin-bottom:10px;">
-      <div style="font-size:13px; font-weight:700; color:var(--cyan); letter-spacing:0.4px;">LOCAL GPU QUEUE (LIVE PER-STEP PROGRESS)</div>
-      <button type="button" class="danger hidden" id="stopQueueBtn" style="padding:4px 10px; font-size:12px;" onclick="stopJob('')">Stop Active / Clear Queue</button>
+    <div class="section-head">
+      <div class="section-title-cyan">LOCAL GPU QUEUE (LIVE PER-STEP PROGRESS)</div>
+      <button type="button" class="danger btn-compact hidden" id="stopQueueBtn">Stop Active / Clear Queue</button>
     </div>
-    <div class="job-list" id="jobList"><div style="color:var(--muted); font-size:13px;">Idle — ready on your local GPU.</div></div>
+    <div class="job-list" id="jobList"><div class="muted-empty">Idle — ready on your local GPU.</div></div>
   </section>
 
   <!-- 4. Live Output Folder Gallery -->
   <section class="card">
-    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px; gap:12px; flex-wrap:wrap;">
+    <div class="section-head">
       <div>
-        <div style="font-size:13px; font-weight:700; color:var(--gold); letter-spacing:0.4px;">OUTPUT FOLDER GALLERY</div>
-        <div style="font-size:11px; color:var(--muted); margin-top:2px;">1-click <strong>Animate</strong>, <strong>Pose Ref</strong>, <strong>Remix</strong> (Img2Img), or <strong>Reuse</strong> (restores prompt &amp; seed) • Click <strong>Delete</strong> twice to confirm (or <strong>Shift+Click</strong>).</div>
+        <div class="section-title-gold">OUTPUT FOLDER GALLERY</div>
+        <div class="sub-hint">1-click <strong>Animate</strong>, <strong>Pose Ref</strong>, <strong>Remix</strong> (Img2Img), or <strong>Reuse</strong> (restores prompt &amp; seed) • Click <strong>Delete</strong> twice to confirm (or <strong>Shift+Click</strong>).</div>
       </div>
-      <button onclick="refreshStatus()">Refresh</button>
+      <button type="button" id="btnRefreshGallery">Refresh</button>
     </div>
     <div class="gallery-grid" id="galleryGrid"></div>
   </section>
 </main>
 
-<div id="lightbox" class="hidden" onclick="if (event.target === this) closeLightbox()"></div>
-
-<script>
-let currentMode = 'image';
-let parseTimer = null;
-let pollTimer = null;
-let selectedVideoImagePath = '';
-let selectedVideoImageB64 = '';
-let selectedExtendVideoPath = '';
-let selectedRefImagePath = '';
-let selectedRefImageB64 = '';
-let selectedRemixImagePath = '';
-let selectedRemixImageB64 = '';
-let lastGallerySig = '';
-
-function setMode(m) {
-  currentMode = m;
-  document.getElementById('tabImg').classList.toggle('active', m === 'image');
-  document.getElementById('tabVid').classList.toggle('active', m === 'video');
-  document.getElementById('panelImage').classList.toggle('hidden', m !== 'image');
-  document.getElementById('panelVideo').classList.toggle('hidden', m !== 'video');
-}
-
-function setImgStatus(msg, isError = false) {
-  const el = document.getElementById('imgStatusMsg');
-  if (!el) return;
-  el.textContent = msg || '';
-  el.classList.toggle('err', !!isError);
-}
-
-function setVideoStatus(msg, isError = false) {
-  const el = document.getElementById('videoStatusMsg');
-  if (!el) return;
-  el.textContent = msg || '';
-  el.classList.toggle('err', !!isError);
-}
-
-function useExample(txt) {
-  document.getElementById('promptInput').value = txt;
-  scheduleParse();
-}
-
-function useExampleWithPreset(txt, presetId) {
-  if (presetId) {
-    document.getElementById('presetSelect').value = presetId;
-  }
-  document.getElementById('promptInput').value = txt;
-  scheduleParse();
-}
-
-function scheduleParse() {
-  clearTimeout(parseTimer);
-  parseTimer = setTimeout(runParsePreview, 180);
-}
-
-async function runParsePreview() {
-  const prompt = document.getElementById('promptInput').value;
-  if (!prompt.trim()) return;
-  const countVal = parseInt(document.getElementById('countInput').value || '0', 10);
-  const res = await fetch('/api/parse', {
-    method: 'POST', headers: {'Content-Type': 'application/json'},
-    body: JSON.stringify({
-      prompt,
-      preset: document.getElementById('presetSelect').value,
-      count: countVal > 0 ? countVal : null,
-      aspect: document.getElementById('aspectSelect').value || null
-    })
-  });
-  const data = await res.json();
-  if (!data.ok) return;
-  const p = data.parsed;
-  document.getElementById('parsedChips').innerHTML = `
-    <span class="chip">Batch: <strong>${p.count} image${p.count > 1 ? 's' : ''}</strong></span>
-    <span class="chip">Size: <strong>${p.width}×${p.height} (${p.aspect})</strong></span>
-    <span class="chip">Preset: <strong>${escapeHtml(p.preset)}</strong></span>
-    <span class="chip">Est. Time: <strong>~${p.count * 4}s on local GPU</strong></span>
-  `;
-  document.getElementById('compiledPreview').textContent = 'Compiled tags: ' + p.compiled_prompt;
-}
-
-async function browseFolder() {
-  const res = await fetch('/api/pick-folder', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: '{}' });
-  const data = await res.json();
-  if (data.ok && data.output_dir) {
-    document.getElementById('folderInput').value = data.output_dir;
-    if (data.gallery) renderGallery(data.gallery);
-  }
-}
-
-async function saveFolderManual() {
-  const output_dir = document.getElementById('folderInput').value.trim();
-  const res = await fetch('/api/set-folder', {
-    method: 'POST', headers: {'Content-Type': 'application/json'},
-    body: JSON.stringify({ output_dir })
-  });
-  const data = await res.json();
-  if (data.ok) {
-    document.getElementById('folderInput').value = data.output_dir;
-    renderGallery(data.gallery || []);
-  } else {
-    alert(data.error || 'Could not set folder');
-  }
-}
-
-async function openFolder() {
-  await fetch('/api/open-folder', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: '{}' });
-}
-
-function updateRemixBadge() {
-  const active = !!(selectedRemixImagePath || selectedRemixImageB64);
-  const badge = document.getElementById('remixActiveBadge');
-  if (badge) badge.classList.toggle('hidden', !active);
-}
-
-function loadRemixFile(f) {
-  if (!f) return;
-  if (!f.type || !f.type.startsWith('image/')) {
-    setImgStatus('Please pick or drop a PNG/JPG/WebP image for Remix.', true);
-    return;
-  }
-  const reader = new FileReader();
-  reader.onload = () => {
-    selectedRemixImagePath = '';
-    selectedRemixImageB64 = reader.result;
-    document.getElementById('remixSourceLabel').textContent = 'Img2Img Remix source: ' + f.name;
-    const img = document.getElementById('remixPreviewImg');
-    img.src = reader.result;
-    img.classList.remove('hidden');
-    document.getElementById('proImageDetails').open = true;
-    updateRemixBadge();
-    setImgStatus('Remix image loaded — adjust Variation Denoise (0.35 = subtle polish, 0.60 = restyle) and hit Generate!');
-  };
-  reader.readAsDataURL(f);
-}
-
-function onRemixFilePicked(evt) {
-  const f = evt.target && evt.target.files ? evt.target.files[0] : null;
-  loadRemixFile(f);
-  if (evt.target) evt.target.value = '';
-}
-
-function clearRemixImage() {
-  selectedRemixImagePath = '';
-  selectedRemixImageB64 = '';
-  const img = document.getElementById('remixPreviewImg');
-  img.removeAttribute('src');
-  img.classList.add('hidden');
-  document.getElementById('remixSourceLabel').innerHTML = 'Drop an image here, pick from PC, or click <strong>Remix</strong> on any gallery card to create variations or restyle an image.';
-  updateRemixBadge();
-  setImgStatus('');
-}
-
-function sendToRemix(filePath, fileName) {
-  selectedRemixImagePath = filePath;
-  selectedRemixImageB64 = '';
-  document.getElementById('remixSourceLabel').textContent = 'Remixing gallery image: ' + fileName;
-  const img = document.getElementById('remixPreviewImg');
-  img.src = '/api/file?path=' + encodeURIComponent(filePath);
-  img.classList.remove('hidden');
-  document.getElementById('proImageDetails').open = true;
-  updateRemixBadge();
-  setMode('image');
-  setImgStatus(`Img2Img Remix ready from ${fileName} (Denoise ${Number(document.getElementById('remixDenoiseSlider').value).toFixed(2)}). Describe your variation or hit Reuse to load its prompt!`);
-  window.scrollTo({ top: 0, behavior: 'smooth' });
-}
-
-async function reuseRecipeFromGallery(filePath, fileName) {
-  try {
-    const res = await fetch('/api/recipe?path=' + encodeURIComponent(filePath));
-    const data = await res.json();
-    if (!data.ok || !data.recipe) {
-      setMode('image');
-      setImgStatus(data.error || 'No embedded recipe found in ' + fileName + ' (only images generated in Studio carry embedded recipes).', true);
-      window.scrollTo({ top: 0, behavior: 'smooth' });
-      return;
-    }
-    const r = data.recipe;
-    setMode('image');
-    if (r.prompt) document.getElementById('promptInput').value = r.prompt;
-    if (r.preset) document.getElementById('presetSelect').value = r.preset;
-    document.getElementById('aspectSelect').value = r.aspect || '';
-    document.getElementById('seedInput').value = r.seed || 0;
-    document.getElementById('stepsInput').value = r.steps || 24;
-    document.getElementById('cfgInput').value = r.cfg || 6.0;
-    if (r.sampler_preset) document.getElementById('samplerSelect').value = r.sampler_preset;
-    document.getElementById('negInput').value = r.negative_prompt || '';
-    if (r.checkpoint) {
-      const ck = document.getElementById('ckptSelect');
-      if ([...ck.options].some(o => o.value === r.checkpoint)) ck.value = r.checkpoint;
-    }
-    if (r.lora_name !== undefined) {
-      const l1 = document.getElementById('imgLoraSelect');
-      if ([...l1.options].some(o => o.value === r.lora_name)) l1.value = r.lora_name;
-    }
-    if (r.lora_strength !== undefined) document.getElementById('imgLoraStrength').value = r.lora_strength;
-    if (r.lora2_name !== undefined) {
-      const l2 = document.getElementById('imgLora2Select');
-      if ([...l2.options].some(o => o.value === r.lora2_name)) l2.value = r.lora2_name;
-    }
-    if (r.lora2_strength !== undefined) document.getElementById('imgLora2Strength').value = r.lora2_strength;
-    scheduleParse();
-    setImgStatus(`Restored prompt, sampler (${r.sampler_preset || 'euler_a'}), and seed ${r.seed} from ${fileName}!`);
-    window.scrollTo({ top: 0, behavior: 'smooth' });
-  } catch (err) {
-    setImgStatus('Could not load recipe: ' + (err && err.message ? err.message : String(err)), true);
-  }
-}
-
-async function generateImages() {
-  const prompt = document.getElementById('promptInput').value.trim();
-  if (!prompt) { alert('Type what you want to generate first!'); return; }
-  const countVal = parseInt(document.getElementById('countInput').value || '0', 10);
-  try {
-    const payload = {
-      prompt,
-      output_dir: document.getElementById('folderInput').value.trim(),
-      checkpoint: document.getElementById('ckptSelect').value || '',
-      lora_name: document.getElementById('imgLoraSelect').value || '',
-      lora_strength: parseFloat(document.getElementById('imgLoraStrength').value || '0.80'),
-      lora2_name: document.getElementById('imgLora2Select').value || '',
-      lora2_strength: parseFloat(document.getElementById('imgLora2Strength').value || '0.70'),
-      preset: document.getElementById('presetSelect').value,
-      count: countVal > 0 ? countVal : null,
-      aspect: document.getElementById('aspectSelect').value || null,
-      seed: parseInt(document.getElementById('seedInput').value || '0', 10),
-      steps: parseInt(document.getElementById('stepsInput').value || '24', 10),
-      cfg: parseFloat(document.getElementById('cfgInput').value || '6.0'),
-      sampler_preset: document.getElementById('samplerSelect').value || 'euler_a',
-      negative_prompt: document.getElementById('negInput').value.trim()
-    };
-    if (selectedRemixImagePath || selectedRemixImageB64) {
-      payload.remix_image_path = selectedRemixImagePath;
-      payload.remix_image_b64 = selectedRemixImageB64;
-      payload.denoise = parseFloat(document.getElementById('remixDenoiseSlider').value || '0.55');
-    }
-    if (selectedRefImagePath || selectedRefImageB64) {
-      payload.control_image_path = selectedRefImagePath;
-      payload.control_image_b64 = selectedRefImageB64;
-      payload.control_mode = document.getElementById('refModeSelect').value || 'pose';
-      payload.control_strength = parseFloat(document.getElementById('refStrengthSlider').value || '0.80');
-      payload.control_end_percent = 0.85;
-    }
-    const res = await fetch('/api/generate-image', {
-      method: 'POST', headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify(payload)
-    });
-    const data = await res.json();
-    if (!data.ok) {
-      alert(data.error || 'Failed to start generation');
-    } else {
-      setImgStatus('Queued on local GPU — watch live step progress below!');
-    }
-    refreshStatus();
-  } catch (err) {
-    alert('Request failed: ' + (err && err.message ? err.message : String(err)));
-  }
-}
-
-function setRefStatus(msg, isError = false) {
-  const el = document.getElementById('refStatusMsg');
-  if (!el) return;
-  el.textContent = msg || '';
-  el.classList.toggle('err', !!isError);
-}
-
-function loadRefFile(f) {
-  if (!f) return;
-  if (!f.type || !f.type.startsWith('image/')) {
-    setRefStatus('Please pick or drop a PNG/JPG/WebP image file.', true);
-    return;
-  }
-  const reader = new FileReader();
-  reader.onload = () => {
-    selectedRefImagePath = '';
-    selectedRefImageB64 = reader.result;
-    document.getElementById('refSourceLabel').textContent = 'Pose Reference loaded: ' + f.name;
-    document.getElementById('refOrigImg').src = reader.result;
-    document.getElementById('refPreviewRow').classList.remove('hidden');
-    refreshControlPreview();
-  };
-  reader.onerror = () => setRefStatus('Could not read that reference image.', true);
-  reader.readAsDataURL(f);
-}
-
-function onRefFilePicked(evt) {
-  const f = evt.target && evt.target.files ? evt.target.files[0] : null;
-  loadRefFile(f);
-  if (evt.target) evt.target.value = '';
-}
-
-function clearPoseRef() {
-  selectedRefImagePath = '';
-  selectedRefImageB64 = '';
-  document.getElementById('refOrigImg').removeAttribute('src');
-  document.getElementById('refCtrlImg').removeAttribute('src');
-  document.getElementById('refPreviewRow').classList.add('hidden');
-  document.getElementById('refSourceLabel').innerHTML = 'Drag &amp; drop ANY pose picture here, click to pick from PC, or click <strong>Pose Ref</strong> on a gallery image!';
-  setRefStatus('');
-}
-
-function sendToPoseRef(filePath, fileName) {
-  selectedRefImagePath = filePath;
-  selectedRefImageB64 = '';
-  document.getElementById('refSourceLabel').textContent = 'Pose Reference from gallery: ' + fileName;
-  document.getElementById('refOrigImg').src = '/api/file?path=' + encodeURIComponent(filePath);
-  document.getElementById('refPreviewRow').classList.remove('hidden');
-  setMode('image');
-  window.scrollTo({ top: 0, behavior: 'smooth' });
-  refreshControlPreview();
-}
-
-async function refreshControlPreview() {
-  if (!selectedRefImagePath && !selectedRefImageB64) return;
-  const mode = document.getElementById('refModeSelect').value || 'pose';
-  const aspect = document.getElementById('aspectSelect').value || null;
-  setRefStatus('Extracting ' + mode + ' control map (runs on CPU, 0 GPU VRAM)...');
-  try {
-    const res = await fetch('/api/preview-control', {
-      method: 'POST',
-      headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({
-        image_path: selectedRefImagePath,
-        image_b64: selectedRefImageB64,
-        mode,
-        aspect
-      })
-    });
-    const data = await res.json();
-    if (!data.ok) {
-      setRefStatus(data.error || 'Could not extract control map.', true);
-      return;
-    }
-    document.getElementById('refCtrlImg').src = data.preview_b64;
-    const modeTitle = mode === 'depth' ? '3D Depth Silhouette' : (mode === 'edges' ? 'Outline Edges' : 'DWPose Skeleton');
-    document.getElementById('refCtrlTitle').textContent = `${modeTitle} (${data.width}×${data.height})`;
-    const note = data.meta && data.meta.note ? data.meta.note : 'Control map ready.';
-    setRefStatus(`${note}  •  Auto-aspect: ${data.aspect} (${data.width}×${data.height}).`);
-  } catch (err) {
-    setRefStatus('Preview error: ' + (err && err.message ? err.message : String(err)), true);
-  }
-}
-
-function updateVideoDurationNote() {
-  const el = document.getElementById('vidDurationNote');
-  if (!el) return;
-  const f = parseInt(document.getElementById('framesSelect').value || '81', 10);
-  const fps = parseInt(document.getElementById('vidFpsSelect').value || '16', 10);
-  const segs = parseInt(document.getElementById('vidSegmentsSelect').value || '1', 10);
-  const totalFrames = f + Math.max(0, segs - 1) * Math.max(1, f - 1);
-  const sec = (totalFrames / Math.max(1, fps)).toFixed(1);
-  const modeTag = selectedExtendVideoPath ? 'Extending existing clip by ' : 'Total output: ';
-  const driftWarn = segs >= 6 ? '  •  Note: long chains (>20s) can gradually drift after repeated loops — use || in the prompt for story beats.' : '';
-  el.textContent = `${modeTag}${segs} segment${segs > 1 ? 's' : ''} = ~${sec}s (${totalFrames} frames @ ${fps}fps)${driftWarn}`;
-}
-
-function loadVideoFile(f) {
-  if (!f) return;
-  if (!f.type || !f.type.startsWith('image/')) {
-    setVideoStatus('Please pick or drop a PNG/JPG/WebP image file.', true);
-    return;
-  }
-  const reader = new FileReader();
-  reader.onload = () => {
-    selectedVideoImagePath = '';
-    selectedVideoImageB64 = reader.result;
-    selectedExtendVideoPath = '';
-    document.getElementById('videoSourceLabel').textContent = 'Loaded image: ' + f.name;
-    const img = document.getElementById('videoPreviewImg');
-    img.src = reader.result;
-    img.classList.remove('hidden');
-    updateVideoDurationNote();
-    setVideoStatus('Image ready — click "Animate to MP4 Video" to queue on your GPU.');
-  };
-  reader.onerror = () => {
-    setVideoStatus('Could not read that image file.', true);
-  };
-  reader.readAsDataURL(f);
-}
-
-function onVideoFilePicked(evt) {
-  const f = evt.target && evt.target.files ? evt.target.files[0] : null;
-  loadVideoFile(f);
-  if (evt.target) evt.target.value = '';
-}
-
-function clearVideoImage() {
-  selectedVideoImagePath = '';
-  selectedVideoImageB64 = '';
-  selectedExtendVideoPath = '';
-  const img = document.getElementById('videoPreviewImg');
-  img.removeAttribute('src');
-  img.classList.add('hidden');
-  document.getElementById('videoSourceLabel').innerHTML = 'Drag &amp; drop an image here, click to choose from PC, OR click <strong>Animate</strong> / <strong>Extend</strong> in your Gallery below!';
-  updateVideoDurationNote();
-  setVideoStatus('');
-}
-
-function sendToVideoTab(filePath, fileName) {
-  selectedVideoImagePath = filePath;
-  selectedVideoImageB64 = '';
-  selectedExtendVideoPath = '';
-  document.getElementById('videoSourceLabel').textContent = 'Selected from gallery: ' + fileName;
-  const img = document.getElementById('videoPreviewImg');
-  img.src = '/api/file?path=' + encodeURIComponent(filePath);
-  img.classList.remove('hidden');
-  updateVideoDurationNote();
-  setVideoStatus('Loaded from gallery — pick segments & click "Animate to MP4 Video"!');
-  setMode('video');
-  window.scrollTo({ top: 0, behavior: 'smooth' });
-}
-
-async function sendVideoToExtend(videoPath, fileName) {
-  selectedVideoImagePath = '';
-  selectedVideoImageB64 = '';
-  selectedExtendVideoPath = videoPath;
-  document.getElementById('videoSourceLabel').textContent = 'Extending video (continuing from last frame): ' + fileName;
-  setMode('video');
-  updateVideoDurationNote();
-  setVideoStatus('Extracting final frame from ' + fileName + '...');
-  window.scrollTo({ top: 0, behavior: 'smooth' });
-  try {
-    const res = await fetch('/api/extract-last-frame', {
-      method: 'POST', headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({ video_path: videoPath })
-    });
-    const data = await res.json();
-    if (data.ok && data.preview_b64) {
-      const img = document.getElementById('videoPreviewImg');
-      img.src = data.preview_b64;
-      img.classList.remove('hidden');
-      setVideoStatus(`Ready to extend ${fileName} (${data.width}×${data.height}) — describe what happens next!`);
-    } else {
-      setVideoStatus(data.error || 'Could not extract last frame.', true);
-    }
-  } catch (err) {
-    setVideoStatus('Extract failed: ' + (err && err.message ? err.message : String(err)), true);
-  }
-}
-
-async function generateVideo() {
-  if (!selectedVideoImagePath && !selectedVideoImageB64 && !selectedExtendVideoPath) {
-    setVideoStatus('Pick/drop an image first (or click Animate / Extend in your gallery)!', true);
-    return;
-  }
-  const btn = document.getElementById('animateBtn');
-  if (btn) btn.disabled = true;
-  setVideoStatus('Queueing video job on local GPU...');
-  try {
-    const res = await fetch('/api/generate-video', {
-      method: 'POST', headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({
-        output_dir: document.getElementById('folderInput').value.trim(),
-        source_image_path: selectedVideoImagePath,
-        source_image_b64: selectedVideoImageB64,
-        extend_video_path: selectedExtendVideoPath,
-        motion_prompt: document.getElementById('motionInput').value.trim(),
-        negative_prompt: document.getElementById('vidNegInput').value.trim(),
-        frames: parseInt(document.getElementById('framesSelect').value || '81', 10),
-        fps: parseInt(document.getElementById('vidFpsSelect').value || '16', 10),
-        segments: parseInt(document.getElementById('vidSegmentsSelect').value || '1', 10),
-        orientation: document.getElementById('videoOrientSelect').value || 'auto',
-        video_engine: document.getElementById('vidEngineSelect').value || 'auto',
-        quality_steps: parseInt(document.getElementById('vidStepsSelect').value || '4', 10),
-        lora_name: document.getElementById('vidLoraSelect').value || '',
-        lora_strength: parseFloat(document.getElementById('vidLoraStrength').value || '0.80'),
-        lora2_name: document.getElementById('vidLora2Select').value || '',
-        lora2_strength: parseFloat(document.getElementById('vidLora2Strength').value || '0.70'),
-        seed: parseInt(document.getElementById('vidSeedInput').value || '0', 10)
-      })
-    });
-    const data = await res.json();
-    if (!data.ok) {
-      setVideoStatus(data.error || 'Failed to queue video job.', true);
-      return;
-    }
-    setVideoStatus('Queued! Switching GPU to Wan 2.2 video engine — watch live step progress below!');
-    refreshStatus();
-    const jobsCard = document.getElementById('jobsCard');
-    if (jobsCard) jobsCard.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-  } catch (err) {
-    setVideoStatus('Request failed: ' + (err && err.message ? err.message : String(err)), true);
-  } finally {
-    if (btn) btn.disabled = false;
-  }
-}
-
-async function stopJob(jobId) {
-  if (currentMode === 'video') {
-    setVideoStatus('Stopping current GPU generation...');
-  } else {
-    setImgStatus('Stopping current GPU generation...');
-  }
-  try {
-    const res = await fetch('/api/cancel-job', {
-      method: 'POST',
-      headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({ job_id: jobId || '' })
-    });
-    const data = await res.json();
-    if (!data.ok && currentMode === 'video') {
-      setVideoStatus(data.error || 'Could not stop job.', true);
-    }
-    refreshStatus();
-  } catch (err) {
-    if (currentMode === 'video') {
-      setVideoStatus('Stop request failed: ' + (err && err.message ? err.message : String(err)), true);
-    }
-  }
-}
-
-function openLightbox(kind, url) {
-  const lb = document.getElementById('lightbox');
-  const el = document.createElement(kind === 'video' ? 'video' : 'img');
-  el.src = url;
-  if (kind === 'video') {
-    el.controls = true;
-    el.autoplay = true;
-    el.loop = true;
-  }
-  lb.replaceChildren(el);
-  lb.classList.remove('hidden');
-}
-
-function closeLightbox() {
-  const lb = document.getElementById('lightbox');
-  lb.classList.add('hidden');
-  lb.replaceChildren();
-}
-
-function renderJobs(jobs) {
-  const hasActive = !!(jobs && jobs.some(j => j.status === 'running' || j.status === 'queued'));
-  ['stopImgBtn', 'stopVidBtn', 'stopQueueBtn'].forEach(id => {
-    const btn = document.getElementById(id);
-    if (btn) btn.classList.toggle('hidden', !hasActive);
-  });
-  const el = document.getElementById('jobList');
-  if (!jobs || !jobs.length) {
-    el.innerHTML = '<div style="color:var(--muted); font-size:13px;">Idle — ready on your local GPU.</div>';
-    return hasActive;
-  }
-  el.innerHTML = jobs.slice(0, 6).map(j => {
-    const isActive = j.status === 'running' || j.status === 'queued';
-    const statusColor = j.status === 'error'
-      ? '#fb7185'
-      : (j.status === 'done'
-          ? '#34d399'
-          : (j.status === 'cancelled' ? '#f59e0b' : '#fde047'));
-    const stopBtn = isActive
-      ? `<button type="button" class="danger" style="padding:3px 10px; font-size:11px;" data-action="stop-job" data-job-id="${escapeHtml(j.id)}">Stop</button>`
-      : '';
-    const timerTxt = (j.elapsed_sec && j.elapsed_sec > 0) ? ` • ${Number(j.elapsed_sec).toFixed(1)}s` : '';
-    return `
-      <div class="job-item">
-        <div class="job-top" style="align-items:center; gap:8px;">
-          <strong style="flex:1;">[${escapeHtml(j.kind.toUpperCase())}] ${escapeHtml(j.raw_prompt || 'Job')}</strong>
-          ${stopBtn}
-          <span style="color:${statusColor}">${escapeHtml(j.status.toUpperCase())} (${j.progress}%${escapeHtml(timerTxt)})</span>
-        </div>
-        <div style="font-size:12px; color:var(--muted)">${escapeHtml(j.message)}</div>
-        <div class="bar-bg"><div class="bar-fill" style="width:${j.progress}%"></div></div>
-      </div>
-    `;
-  }).join('');
-  return hasActive;
-}
-
-function renderGallery(items) {
-  const grid = document.getElementById('galleryGrid');
-  if (!items || !items.length) {
-    if (lastGallerySig !== '__empty__') {
-      lastGallerySig = '__empty__';
-      grid.innerHTML = '<div style="color:var(--muted); font-size:13px;">No images or videos in this folder yet. Type a prompt above and hit Generate!</div>';
-    }
-    return;
-  }
-  const sig = items.map(it => `${it.path}|${it.mtime}|${it.size_kb}`).join(';');
-  if (sig === lastGallerySig) return;
-  lastGallerySig = sig;
-  grid.innerHTML = items.map(it => {
-    const url = '/api/file?path=' + encodeURIComponent(it.path);
-    const escUrl = escapeHtml(url);
-    const escPath = escapeHtml(it.path);
-    const escName = escapeHtml(it.filename);
-    const escKind = escapeHtml(it.kind);
-    const mediaHtml = it.kind === 'video'
-      ? `<video class="media-thumb video" src="${escUrl}" preload="metadata" muted loop playsinline data-action="lightbox" data-kind="video" data-url="${escUrl}" onmouseover="this.play()" onmouseout="this.pause()"></video>`
-      : `<img class="media-thumb" src="${escUrl}" loading="lazy" data-action="lightbox" data-kind="image" data-url="${escUrl}" />`;
-    const reuseBtn = it.has_recipe
-      ? `<button type="button" data-action="reuse" data-path="${escPath}" data-filename="${escName}" title="Restore exact prompt, seed, sampler & LoRAs">Reuse</button>`
-      : '';
-    const actionBtns = it.kind === 'image'
-      ? `<button type="button" class="secondary" data-action="animate" data-path="${escPath}" data-filename="${escName}">Animate</button>` +
-        `<button type="button" data-action="pose-ref" data-path="${escPath}" data-filename="${escName}">Pose Ref</button>` +
-        `<button type="button" class="accent" data-action="remix" data-path="${escPath}" data-filename="${escName}" title="Create Img2Img variations or restyle">Remix</button>` +
-        reuseBtn
-      : `<button type="button" class="secondary" data-action="extend-video" data-path="${escPath}" data-filename="${escName}">Extend</button>` +
-        `<button type="button" data-action="lightbox" data-kind="${escKind}" data-url="${escUrl}">View</button>`;
-    return `
-      <div class="media-card">
-        ${mediaHtml}
-        <div class="media-meta">
-          <div class="media-name">${escName}<br/>${escapeHtml(it.mtime)} • ${escapeHtml(it.size_kb)} KB</div>
-          <div class="media-actions">
-            ${actionBtns}
-            <button type="button" class="danger" data-action="delete" data-path="${escPath}" title="Click twice to delete (or Shift+Click for instant delete)">Delete</button>
-          </div>
-        </div>
-      </div>
-    `;
-  }).join('');
-}
-
-function wireEvents() {
-  const dropzone = document.getElementById('videoDropzone');
-  const fileInput = document.getElementById('videoFileInput');
-  const refDropzone = document.getElementById('refDropzone');
-  const refFileInput = document.getElementById('refFileInput');
-  const remixDropzone = document.getElementById('remixDropzone');
-  const remixFileInput = document.getElementById('remixFileInput');
-  const grid = document.getElementById('galleryGrid');
-  const jobList = document.getElementById('jobList');
-  const promptInput = document.getElementById('promptInput');
-  const motionInput = document.getElementById('motionInput');
-
-  if (fileInput) fileInput.addEventListener('change', onVideoFilePicked);
-  if (refFileInput) refFileInput.addEventListener('change', onRefFilePicked);
-  if (remixFileInput) remixFileInput.addEventListener('change', onRemixFilePicked);
-
-  if (jobList) {
-    jobList.addEventListener('click', (e) => {
-      const target = e.target.closest('[data-action="stop-job"]');
-      if (target) stopJob(target.dataset.jobId || '');
-    });
-  }
-  if (promptInput) {
-    promptInput.addEventListener('keydown', (e) => {
-      if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
-        e.preventDefault();
-        generateImages();
-      }
-    });
-  }
-  if (motionInput) {
-    motionInput.addEventListener('keydown', (e) => {
-      if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
-        e.preventDefault();
-        generateVideo();
-      }
-    });
-  }
-
-  const bindDropzone = (zone, picker, onFile, clickable = true) => {
-    if (!zone || !picker) return;
-    if (clickable) zone.addEventListener('click', () => picker.click());
-    zone.addEventListener('dragenter', (e) => {
-      e.preventDefault();
-      e.stopPropagation();
-      zone.classList.add('dragover');
-    });
-    zone.addEventListener('dragover', (e) => {
-      e.preventDefault();
-      e.stopPropagation();
-      zone.classList.add('dragover');
-    });
-    zone.addEventListener('dragleave', (e) => {
-      if (e.target === zone) zone.classList.remove('dragover');
-    });
-    zone.addEventListener('drop', (e) => {
-      e.preventDefault();
-      e.stopPropagation();
-      zone.classList.remove('dragover');
-      const f = e.dataTransfer && e.dataTransfer.files ? e.dataTransfer.files[0] : null;
-      onFile(f);
-    });
-  };
-  bindDropzone(dropzone, fileInput, loadVideoFile, true);
-  bindDropzone(refDropzone, refFileInput, loadRefFile, true);
-  bindDropzone(remixDropzone, remixFileInput, loadRemixFile, false);
-
-  if (grid) {
-    grid.addEventListener('click', (e) => {
-      const target = e.target.closest('[data-action]');
-      if (!target) return;
-      const action = target.dataset.action;
-      if (action === 'animate') {
-        sendToVideoTab(target.dataset.path || '', target.dataset.filename || '');
-      } else if (action === 'extend-video') {
-        sendVideoToExtend(target.dataset.path || '', target.dataset.filename || '');
-      } else if (action === 'pose-ref') {
-        sendToPoseRef(target.dataset.path || '', target.dataset.filename || '');
-      } else if (action === 'remix') {
-        sendToRemix(target.dataset.path || '', target.dataset.filename || '');
-      } else if (action === 'reuse') {
-        reuseRecipeFromGallery(target.dataset.path || '', target.dataset.filename || '');
-      } else if (action === 'lightbox') {
-        openLightbox(target.dataset.kind || 'image', target.dataset.url || '');
-      } else if (action === 'delete') {
-        handleGalleryDelete(target, e.shiftKey);
-      }
-    });
-  }
-
-  window.addEventListener('dragover', (e) => e.preventDefault());
-  window.addEventListener('drop', (e) => e.preventDefault());
-  document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') closeLightbox();
-  });
-}
-
-async function handleGalleryDelete(btn, instant) {
-  const filePath = btn.dataset.path || '';
-  if (!filePath) return;
-  if (!instant && !btn.classList.contains('armed')) {
-    btn.classList.add('armed');
-    btn.textContent = 'Sure?';
-    setTimeout(() => {
-      if (btn.isConnected && btn.classList.contains('armed')) {
-        btn.classList.remove('armed');
-        btn.textContent = 'Delete';
-      }
-    }, 2600);
-    return;
-  }
-  btn.disabled = true;
-  btn.textContent = '...';
-  try {
-    const res = await fetch('/api/delete-file', {
-      method: 'POST',
-      headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({ path: filePath })
-    });
-    const data = await res.json();
-    if (!data.ok) {
-      alert(data.error || 'Could not delete file.');
-      btn.disabled = false;
-      btn.classList.remove('armed');
-      btn.textContent = 'Delete';
-      return;
-    }
-    if (selectedVideoImagePath === filePath || selectedExtendVideoPath === filePath) clearVideoImage();
-    if (selectedRefImagePath === filePath) clearPoseRef();
-    if (selectedRemixImagePath === filePath) clearRemixImage();
-    lastGallerySig = '';
-    renderGallery(data.gallery || []);
-  } catch (err) {
-    alert('Delete request failed: ' + (err && err.message ? err.message : String(err)));
-    btn.disabled = false;
-    btn.classList.remove('armed');
-    btn.textContent = 'Delete';
-  }
-}
-
-function escapeHtml(s) {
-  return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-}
-
-let lastFolderSynced = '';
-let lastCkptSig = '';
-let lastLoraSig = '';
-let statusInFlight = false;
-
-function onVidEngineChanged() {
-  const val = document.getElementById('vidEngineSelect').value;
-  document.getElementById('vidStepsWrap').classList.toggle('hidden', val === 'wan_5b');
-}
-
-function syncSelectOptions(selectEl, items, emptyLabel) {
-  if (!selectEl) return;
-  const prev = selectEl.value;
-  selectEl.innerHTML = '';
-  if (emptyLabel !== null) {
-    const opt0 = document.createElement('option');
-    opt0.value = '';
-    opt0.textContent = emptyLabel;
-    selectEl.appendChild(opt0);
-  }
-  for (const name of items) {
-    const opt = document.createElement('option');
-    opt.value = name;
-    opt.textContent = name;
-    selectEl.appendChild(opt);
-  }
-  if (prev && items.includes(prev)) {
-    selectEl.value = prev;
-  }
-}
-
-function scheduleNextPoll(delayMs) {
-  clearTimeout(pollTimer);
-  pollTimer = setTimeout(refreshStatus, delayMs);
-}
-
-async function refreshStatus() {
-  if (statusInFlight) return;
-  statusInFlight = true;
-  let nextDelay = 2500;
-  try {
-    const res = await fetch('/api/status');
-    const data = await res.json();
-    if (!data.ok) return;
-    const pill = document.getElementById('gpuPill');
-    pill.classList.remove('offline');
-    pill.textContent = `${data.gpu.gpu_name}  •  Model: ${data.gpu.loaded_model}  •  $0 Local`;
-    const refPill = document.getElementById('refReadyPill');
-    if (refPill) {
-      refPill.textContent = data.gpu.controlnet_ready ? 'Ready (ControlNet Union SDXL ProMax)' : 'ControlNet model missing';
-      refPill.style.color = data.gpu.controlnet_ready ? 'var(--green)' : '#fb7185';
-    }
-    const ckpts = data.gpu.checkpoints || [];
-    const ckptSig = ckpts.join('|');
-    if (ckptSig !== lastCkptSig) {
-      lastCkptSig = ckptSig;
-      syncSelectOptions(document.getElementById('ckptSelect'), ckpts, ckpts.length ? null : 'No checkpoints found');
-    }
-    const loras = data.gpu.loras || [];
-    const loraSig = loras.join('|');
-    if (loraSig !== lastLoraSig) {
-      lastLoraSig = loraSig;
-      syncSelectOptions(document.getElementById('imgLoraSelect'), loras, 'None (Drop .safetensors in models/loras)');
-      syncSelectOptions(document.getElementById('imgLora2Select'), loras, 'None');
-      syncSelectOptions(document.getElementById('vidLoraSelect'), loras, 'None (Drop Motion LoRA in models/loras)');
-      syncSelectOptions(document.getElementById('vidLora2Select'), loras, 'None');
-    }
-    const noteEl = document.getElementById('vidEngineStatusNote');
-    if (noteEl) {
-      noteEl.textContent = data.gpu.wan14b_ready
-        ? 'Wan 2.2 14B I2V + LightX2V Ready! Offloads cleanly between High/Low experts on 16 GB VRAM.'
-        : (data.gpu.wan5b_ready
-            ? 'Wan 2.2 5B Ready (run download_models.py --pack video-14b for much higher 14B video quality).'
-            : 'No Wan video models installed — run scripts/download_models.py --pack video-14b.');
-    }
-    const folderInput = document.getElementById('folderInput');
-    if (document.activeElement !== folderInput && lastFolderSynced !== data.output_dir) {
-      folderInput.value = data.output_dir;
-      lastFolderSynced = data.output_dir;
-    }
-    const hasActive = renderJobs(data.jobs);
-    if (hasActive) nextDelay = 850;
-    renderGallery(data.gallery);
-  } catch (e) {
-    const pill = document.getElementById('gpuPill');
-    if (pill) {
-      pill.classList.add('offline');
-      pill.textContent = 'Server offline — run LAUNCH_STUDIO.bat';
-    }
-  } finally {
-    statusInFlight = false;
-    scheduleNextPoll(nextDelay);
-  }
-}
-
-wireEvents();
-updateVideoDurationNote();
-refreshStatus();
-</script>
+<div id="lightbox" class="hidden"></div>
 </body>
 </html>

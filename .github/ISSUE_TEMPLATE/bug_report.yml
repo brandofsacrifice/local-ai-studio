@@ -1,0 +1,39 @@
+name: Bug Report
+description: Report an installation, GPU/model, or Web UI issue
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting an issue! Running `doctor.py --redact` automatically gathers your OS, GPU/CUDA state, pinned ComfyUI commit, and model verification status while redacting your personal home path.
+
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: Describe what you tried to do and the error or unexpected behavior you saw.
+      placeholder: "Clicked Animate to MP4 Video with Wan 2.2 14B and got..."
+    validations:
+      required: true
+
+  - type: textarea
+    id: doctor-output
+    attributes:
+      label: Output of `python scripts/doctor.py --redact`
+      description: |
+        Run `.\engine\ComfyUI\.venv\Scripts\python.exe scripts/doctor.py --redact` (Windows) or `./engine/ComfyUI/.venv/bin/python scripts/doctor.py --redact` (Linux/macOS) — or `python scripts/doctor.py --redact` if the venv failed to install — and paste the output below.
+      render: shell
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to Reproduce
+      placeholder: |
+        1. Run ...
+        2. Select ...
+        3. Click ...
+    validations:
+      required: false
