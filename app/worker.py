@@ -46,8 +46,6 @@ from prompt_parser import slugify
 sys.path.insert(0, str(STUDIO_DIR))
 sys.path.insert(0, str(COMFY_DIR))
 
-import preprocessors
-
 
 def load_pil_from_inputs(img_path: str, img_b64: str):
     from PIL import Image
@@ -455,6 +453,7 @@ class LocalGPUWorker:
         from PIL import Image
         from PIL.PngImagePlugin import PngInfo
         import nodes
+        import preprocessors
 
         t0 = time.time()
         self._update(jid, status="running", progress=4, message="Preparing GPU image pipeline...")
