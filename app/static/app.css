@@ -149,6 +149,29 @@ progress.job-bar::-moz-progress-bar {
   background: #0e1324; border: 1px solid #26314f; border-radius: 10px; overflow: hidden;
   display: flex; flex-direction: column;
 }
+.media-card.is-fav { border-color: rgba(245, 200, 107, 0.65); }
+.thumb-wrap { position: relative; width: 100%; background: #070a14; }
+.fav-star-btn {
+  position: absolute; top: 8px; right: 8px; z-index: 3;
+  width: 30px; height: 30px; padding: 0; border-radius: 999px;
+  display: flex; align-items: center; justify-content: center;
+  background: rgba(11, 14, 25, 0.78); border: 1px solid rgba(148, 163, 184, 0.35);
+  color: #cbd5e1; font-size: 15px; line-height: 1; backdrop-filter: blur(4px);
+}
+.fav-star-btn.active {
+  background: rgba(245, 200, 107, 0.22); border-color: var(--gold); color: var(--gold);
+}
+.gallery-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.filter-pills { display: flex; flex-wrap: wrap; gap: 5px; }
+.filter-pill { padding: 6px 11px; border-radius: 999px; font-size: 12px; }
+.filter-pill.active {
+  background: rgba(245, 200, 107, 0.16); border-color: var(--gold); color: var(--gold);
+}
+.gallery-search { min-width: 190px; padding: 7px 11px; font-size: 12.5px; }
+.media-prompt-hint {
+  font-size: 11px; color: #cbd5e1; opacity: 0.85;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
 .media-thumb {
   width: 100%; aspect-ratio: 3 / 4; object-fit: cover; background: #070a14; cursor: pointer;
 }
@@ -214,6 +237,30 @@ progress.job-bar::-moz-progress-bar {
   background: var(--panel); border: 1px solid var(--gold); border-radius: 12px;
   max-width: 820px; width: 100%; max-height: 84vh; overflow-y: auto; padding: 18px 20px;
 }
+.modal-card.inpaint-modal {
+  max-width: 980px; max-height: 92vh; display: flex; flex-direction: column; gap: 10px;
+}
+.inpaint-canvas-wrap {
+  display: flex; justify-content: center; align-items: center;
+  background: #070a14; border: 1px solid #26314f; border-radius: 10px; padding: 8px; overflow: auto;
+}
+.inpaint-stage { position: relative; display: inline-block; line-height: 0; }
+.inpaint-bg-img {
+  max-height: 52vh; max-width: 100%; display: block; border-radius: 6px;
+  user-select: none; -webkit-user-drag: none; pointer-events: none;
+}
+.inpaint-overlay-canvas {
+  position: absolute; inset: 0; width: 100%; height: 100%; border-radius: 6px;
+  cursor: crosshair; touch-action: none; opacity: 0.58;
+}
+.inpaint-toolbar {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 10px;
+  padding: 8px 10px; border-radius: 8px; background: #0c1020; border: 1px solid #243052;
+}
+.tool-btn.active {
+  background: rgba(244, 114, 182, 0.2); border-color: var(--pink); color: #fbcfe8;
+}
+.inpaint-prompt-input { width: 100%; min-height: 58px; font-size: 13.5px; padding: 9px 11px; }
 .modal-row {
   padding: 8px 10px; border-bottom: 1px solid #222c49; font-size: 12.5px;
   display: flex; flex-direction: column; gap: 4px;
@@ -225,4 +272,4 @@ progress.job-bar::-moz-progress-bar {
   position: fixed; inset: 0; background: rgba(4, 6, 14, 0.88); z-index: 99;
   display: flex; align-items: center; justify-content: center; padding: 24px;
 }
-#lightbox img, #lightbox video { max-width: 92vw; max-height: 88vh; border-radius: 10px; border: 1px solid var(--gold); }
+#lightbox > img, #lightbox > video { max-width: 92vw; max-height: 88vh; border-radius: 10px; border: 1px solid var(--gold); }

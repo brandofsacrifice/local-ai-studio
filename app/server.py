@@ -47,6 +47,7 @@ from config import (  # noqa: E402
     collect_runtime_licenses,
     get_extra_model_dir,
     get_output_dir,
+    is_favorite_file,
     list_checkpoints,
     list_gallery_files,
     list_user_loras,
@@ -56,6 +57,7 @@ from config import (  # noqa: E402
     set_extra_model_dir,
     set_output_dir,
     snap_wan_frames,
+    toggle_favorite_file,
 )
 from diagnostics import classify_exception, collect_diagnostics, format_doctor_report  # noqa: E402
 from prompt_parser import parse_natural_request  # noqa: E402
@@ -506,12 +508,34 @@ class StudioHandler(BaseHTTPRequestHandler):
             if fpath is None:
                 self._send_json({"ok": False, "error": err_msg}, code)
                 return
+            if is_favorite_file(fpath):
+                self._send_json(
+                    {"ok": False, "error": "This file is starred as a ★ Favorite. Unstar it first before deleting."},
+                    409,
+                )
+                return
             try:
                 out_dir = get_output_dir().resolve()
                 fpath.unlink()
                 self._send_json({"ok": True, "deleted": str(fpath), "gallery": list_gallery_files(out_dir)})
             except Exception as exc:
                 self._send_json({"ok": False, "error": str(exc)}, 500)
+            return
+
+        if path == "/api/toggle-favorite":
+            req_path = str(body.get("path", "") or "").strip()
+            fpath, code, err_msg = resolve_output_media_path(req_path, {".png", ".jpg", ".jpeg", ".webp", ".mp4"})
+            if fpath is None:
+                self._send_json({"ok": False, "error": err_msg}, code)
+                return
+            explicit = body.get("favorite") if "favorite" in body else None
+            now_fav = toggle_favorite_file(fpath, explicit=explicit)
+            self._send_json({
+                "ok": True,
+                "path": str(fpath),
+                "favorite": now_fav,
+                "gallery": list_gallery_files(get_output_dir()),
+            })
             return
 
         if path == "/api/preview-control":
@@ -560,7 +584,6 @@ class StudioHandler(BaseHTTPRequestHandler):
             return
 
         if path == "/api/generate-image":
-            import preprocessors
             from worker import QueueFullError, get_worker, load_pil_from_inputs
 
             raw_prompt = str(body.get("prompt", "") or "").strip()
@@ -590,6 +613,10 @@ class StudioHandler(BaseHTTPRequestHandler):
 
             remix_path = str(body.get("remix_image_path", "") or "").strip()
             remix_b64 = str(body.get("remix_image_b64", "") or "").strip()
+            inpaint_mask_b64 = str(body.get("inpaint_mask_b64", "") or "").strip()
+            if inpaint_mask_b64 and not (remix_path or remix_b64):
+                self._send_json({"ok": False, "error": "Inpainting requires a source image (remix_image_path or remix_image_b64)."}, 400)
+                return
             if remix_path:
                 rfpath, rcode, rerr = resolve_output_media_path(
                     remix_path,
@@ -610,6 +637,8 @@ class StudioHandler(BaseHTTPRequestHandler):
             aspect_override = str(body.get("aspect") or "") or None
             if not aspect_override and (remix_path or remix_b64 or ctrl_path or ctrl_b64):
                 try:
+                    import preprocessors
+
                     src_for_ar = (
                         load_pil_from_inputs(remix_path, remix_b64)
                         if (remix_path or remix_b64)
@@ -657,7 +686,9 @@ class StudioHandler(BaseHTTPRequestHandler):
                     "embed_recipe": bool(body.get("embed_recipe", True)),
                     "remix_image_path": remix_path,
                     "remix_image_b64": remix_b64,
-                    "denoise": safe_float(body.get("denoise"), 0.55, 0.15, 1.0),
+                    "inpaint_mask_b64": inpaint_mask_b64,
+                    "preserve_source_dims": bool(inpaint_mask_b64 or body.get("preserve_source_dims", False)),
+                    "denoise": safe_float(body.get("denoise"), 0.85 if inpaint_mask_b64 else 0.55, 0.15, 1.0),
                     "control_image_path": ctrl_path,
                     "control_image_b64": ctrl_b64,
                     "control_mode": ctrl_mode,
@@ -668,6 +699,53 @@ class StudioHandler(BaseHTTPRequestHandler):
                 self._send_json({"ok": False, "error": str(exc)}, 429)
                 return
             self._send_json({"ok": True, "job": job, "parsed": parsed_req})
+            return
+
+        if path == "/api/upscale-image":
+            from worker import QueueFullError, get_worker
+
+            src_path = str(body.get("image_path", "") or "").strip()
+            src_b64 = str(body.get("image_b64", "") or "").strip()
+            if not src_path and not src_b64:
+                self._send_json({"ok": False, "error": "Provide an image_path or image_b64 to upscale."}, 400)
+                return
+            prev_out_dir = get_output_dir().resolve()
+            req_out_dir = str(body.get("output_dir", "") or "").strip()
+            try:
+                target_out_dir = set_output_dir(req_out_dir) if req_out_dir else prev_out_dir
+            except Exception as exc:
+                self._send_json({"ok": False, "error": f"Invalid Output Folder: {exc}"}, 400)
+                return
+            if src_path:
+                sp, code, err_msg = resolve_output_media_path(
+                    src_path,
+                    {".png", ".jpg", ".jpeg", ".webp"},
+                    extra_allowed_dir=prev_out_dir,
+                )
+                if sp is None:
+                    self._send_json({"ok": False, "error": err_msg}, code)
+                    return
+                src_path = str(sp)
+            scale = safe_float(body.get("scale"), 2.0, 1.25, 4.0)
+            label_name = Path(src_path).name if src_path else "uploaded image"
+            try:
+                job = get_worker().enqueue_job({
+                    "kind": "upscale",
+                    "output_dir": str(target_out_dir),
+                    "raw_prompt": f"2× Hi-Res Upscale ({label_name})",
+                    "compiled_prompt": "",
+                    "source_image_path": src_path,
+                    "source_image_b64": src_b64,
+                    "scale": scale,
+                    "denoise": safe_float(body.get("denoise"), 0.28, 0.0, 0.60) if "denoise" in body else None,
+                    "steps": safe_int(body.get("steps"), 12, 6, 30),
+                    "checkpoint": str(body.get("checkpoint", "") or "").strip(),
+                    "embed_recipe": bool(body.get("embed_recipe", True)),
+                })
+            except QueueFullError as exc:
+                self._send_json({"ok": False, "error": str(exc)}, 429)
+                return
+            self._send_json({"ok": True, "job": job})
             return
 
         if path == "/api/extract-last-frame":

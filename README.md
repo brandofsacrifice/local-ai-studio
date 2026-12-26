@@ -1,13 +1,22 @@
 # Graphless — Free, Local & Uncensored Image + Video Gen
 
 [![CI](https://github.com/brandofsacrifice/graphless/actions/workflows/ci.yml/badge.svg)](https://github.com/brandofsacrifice/graphless/actions/workflows/ci.yml)
-[![Version](https://img.shields.io/badge/version-0.2.4-f5c86b)](CHANGELOG.md)
-[![Status](https://img.shields.io/badge/status-active%20early%20release-22c55e)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-0.3.0-f5c86b)](CHANGELOG.md)
+[![Status](https://img.shields.io/badge/status-active%20release-22c55e)](CHANGELOG.md)
 [![License: GPL-3.0](https://img.shields.io/badge/License-GPLv3-38bdf8.svg)](LICENSE)
 
-> **Project Status:** `v0.2.4` — Active early release (verified on Windows 11 + NVIDIA RTX CUDA and cross-OS Ubuntu/Windows CI).
+> **Project Status:** `v0.3.0` — Active release (verified on Windows 11 + NVIDIA RTX CUDA and cross-OS Ubuntu/Windows CI).
 
-I originally built this for myself while prototyping an indie game. I wanted a self-sufficient, free setup on my own GPU where I could generate character art until I liked it, lock exact poses from reference pictures, remix details, and animate clips with Wan 2.2 — without burning money on API tokens, hitting cloud content filters, or wiring ComfyUI node graphs. Once the workflow (`Generate → Pose Ref → Remix → Animate → Extend`) actually felt good in a single page, I cleaned it up into an open-source installer so anyone else can run it too.
+I originally built this for myself while prototyping an indie game. I wanted a self-sufficient, free setup on my own GPU where I could generate character art until I liked it, lock exact poses from reference pictures, remix or brush-repair details, upscale keepers, and animate clips with Wan 2.2 — without burning money on API tokens, hitting cloud content filters, or wiring ComfyUI node graphs. Once the end-to-end loop (`Generate → Pose Ref → Remix → Inpaint Repair → 2× Upscale → Animate → Extend`) felt good in a single page, I packaged it into an open-source installer so anyone else can run it too.
+
+### Download Graphless (No Git Required)
+
+**[⬇ Download Graphless v0.3.0 — ZIP](https://github.com/brandofsacrifice/graphless/archive/refs/tags/v0.3.0.zip)** &nbsp;·&nbsp; [Latest Release](https://github.com/brandofsacrifice/graphless/releases/latest) &nbsp;·&nbsp; [Hardware Benchmarks](BENCHMARKS.md) &nbsp;·&nbsp; [Installation Guide](#quick-install-windows-linux-wsl2--macos)
+
+**Windows (First-Time Users):**
+1. Click **[Download Graphless v0.3.0 — ZIP](https://github.com/brandofsacrifice/graphless/archive/refs/tags/v0.3.0.zip)** and extract the folder anywhere on your PC.
+2. Double-click **`INSTALL_1CLICK.bat`** and press Enter to install your hardware-recommended model pack.
+3. Double-click **`LAUNCH_STUDIO.bat`** — opens **`http://127.0.0.1:7865`** in your browser.
 
 **How "uncensored" works here:**
 - **The app itself filters nothing:** No cloud calls, no accounts, no telemetry, and no prompt blocklists. Style presets add quality tags for convenience, or you can select `Raw Prompt` to pass your exact text to the model untouched.
@@ -93,6 +102,9 @@ All weights download directly from Hugging Face (`$0`, no account required; zero
 
 - **Smart Prompt Bar + Literal `Raw` Mode:** Type `"generate me 3 fantasy heroines"` or `"2 images of 3 knights"` to auto-set batch count and aspect ratio while preserving subject counts (`"2 knights fighting"` generates 1 image of 2 knights). Switch to `Raw Prompt` anytime for 100% literal, unmodified prompts.
 - **CPU Pose & Depth Reference (`ControlNet Union SDXL ProMax`):** Drag in any pose image to extract body/hand/face skeletons via **DWPose ONNX** on CPU (`0` extra GPU VRAM), **3D Depth** via `Depth-Anything-V2-Small`, or **Canny** line edges, with live side-by-side preview.
+- **Brush-Based Inpainting (`Inpaint` Modal):** Click **Inpaint** on any gallery image (or inside Remix) to paint a brush/eraser mask directly in the browser with 15-step Undo and adjustable strength (`0.30–1.00`). Feathered latent masking + soft pixel compositing repairs hands, faces, or outfits while keeping every unpainted pixel 100% untouched.
+- **1-Click `2×` Tiled Hi-Res Upscaling (`2×` Button):** Upscales any image `2×` (e.g. `864×1152 → 1728×2304`) out of the box using Tiled VAE + a 12-step SDXL/Illustrious detail pass (`<2 GB` VAE overhead, restoring the image's embedded checkpoint/LoRA recipe automatically), and auto-uses ESRGAN weights if present in `models/upscale_models/`.
+- **Gallery `★` Favorites, Filter Pills & Prompt Search:** Star keepers (`★` locks files against accidental deletion), filter by `All | ★ Favorites | Images | Videos`, and search instantly across both filenames and embedded PNG prompts.
 - **Img2Img Remix, Pro Samplers & Dual LoRA Stacking:** Collapsible drawer with `Remix` (`0.20–0.95` denoise), 5 sampler presets (`Euler a`, `DPM++ 2M SDE Karras`, `DPM++ 2M Karras`, `Euler`, `UniPC`), custom Steps/CFG, 2 stacked LoRAs, and external ComfyUI/Forge folder linking.
 - **PNG Recipe Reuse + Clean Export Toggle:** Generated PNGs embed their prompt, seed, sampler, and LoRA recipe for 1-click **Reuse** (`0` sidecar files). Uncheck *Embed prompt & seed recipe* in Pro Controls whenever you want metadata-free PNGs for public sharing.
 - **Wan 2.2 14B & 5B Video Engine:** Runs two-stage Wan 2.2 14B I2V FP8 + LightX2V 4/8-Step on **16 GB VRAM** via automatic between-stage offload, auto-pairs `*_high_noise` / `*_low_noise` split Motion LoRAs, streams live per-step progress with mid-step **Stop**, chains multi-beat `||` segments, and extends any gallery MP4 from its final frame.
@@ -104,7 +116,7 @@ All weights download directly from Hugging Face (`$0`, no account required; zero
 
 | Tool | Setup Effort | Node Graph Exposure | Pose / Depth ControlNet | Local Video Gen | Content Filters | UI Focus |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| **Graphless (This Repo)** | 1 script (`INSTALL_1CLICK.bat` / `./install.sh`) with hardware-aware pack advice & SHA-256 checks | Hidden (pinned ComfyUI runs in-process) | Built-in dropzone (CPU DWPose + Depth + Canny) | Built-in Wan 2.2 14B & 5B (16 GB offload, split-LoRA pairing, Extend) | None in app (ships Illustrious-XL & SDXL pack options) | Single-page prompt bar + gallery (`Reuse`, `Pose Ref`, `Remix`, `Animate`) |
+| **Graphless (This Repo)** | 1-click ZIP or script (`INSTALL_1CLICK.bat` / `./install.sh`) with hardware-aware pack advice & SHA-256 checks | Hidden (pinned ComfyUI runs in-process) | Built-in dropzone (CPU DWPose + Depth + Canny) | Built-in Wan 2.2 14B & 5B (16 GB offload, split-LoRA pairing, Extend) | None in app (ships Illustrious-XL & SDXL pack options) | Single-page creative loop (`Pose Ref`, `Remix`, `Inpaint`, `2× Upscale`, `Animate`) |
 | **ComfyUI** | Medium–High (custom nodes, workflows, manual wiring) | Full node graph (maximum flexibility, steepest learning curve) | Manual node + preprocessor setup | Supports Wan, Hunyuan, LTX, Mochi, etc. via node graphs | None in app | Infinite node-graph canvas |
 | **Fooocus** | Very Low (1-click SDXL launcher) | Hidden | Built-in PyraCanny / CPDS / ImagePrompt | No video generation (frozen / maintenance-only) | None in app | Minimalist SDXL image prompt box |
 | **SwarmUI** | Medium (.NET + ComfyUI backend installer) | Optional (tabs + raw Comfy workflow tab) | Supported via ControlNet parameter panels | Supported via ComfyUI backend setup | None in app | Dense multi-tab power-user dashboard |
@@ -141,8 +153,10 @@ Agents that run `--unattended` setup can drive generation over localhost JSON HT
 | Endpoint | Method | Purpose |
 | :--- | :--- | :--- |
 | `/api/status` | `GET` | GPU readiness, checkpoints, LoRAs, active `output_dir`, `extra_model_dir`, recent jobs, and gallery. |
-| `/api/generate-image` | `POST` | Enqueue SDXL / Illustrious / ControlNet / Img2Img job (`embed_recipe: false` for clean PNG) -> returns `job`. |
+| `/api/generate-image` | `POST` | Enqueue SDXL / Illustrious / ControlNet / Img2Img / Inpaint (`inpaint_mask_b64`) job -> returns `job`. |
+| `/api/upscale-image` | `POST` | Enqueue 1-click `2×` Tiled Hi-Res Upscale (`image_path` or `image_b64`, `scale: 2.0`) -> returns `job`. |
 | `/api/generate-video` | `POST` | Enqueue Wan 2.2 14B/5B video job (`source_image_path`, `source_image_b64`, or `extend_video_path`) -> returns `job`. |
+| `/api/toggle-favorite` | `POST` | Star/unstar a gallery file (`{"path": "<abs_path>"}`; starred files are locked against `/api/delete-file`). |
 | `/api/job?id=<job_id>` | `GET` | Poll single job (`status`: `queued` \| `running` \| `done` \| `error` \| `cancelled`, `progress`, `outputs`). |
 | `/api/file?path=<abs_path>` | `GET` | Stream/download generated `.png` or `.mp4` inside `output_dir` (supports HTTP `Range`). |
 | `/api/cancel-job` | `POST` | Cancel running or queued job (`{"job_id": "<job_id>"}`). |

@@ -1,6 +1,6 @@
 [project]
 name = "graphless"
-version = "0.2.4"
+version = "0.3.0"
 description = "Graphless — Free, Local & Uncensored Image + Video Gen (SDXL, Illustrious, ControlNet Pose/Depth & Wan 2.2)"
 readme = "README.md"
 license = { file = "LICENSE" }

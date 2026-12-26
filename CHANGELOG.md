@@ -2,6 +2,14 @@
 
 All notable changes to **Graphless** (formerly *Local AI Studio*) are documented in this file.
 
+## [0.3.0] - 2026-12-26 — Edit & Enhance
+
+### Creative Workflow Additions (`Generate → Pose → Remix → Inpaint → Upscale → Animate → Extend`)
+- **Brush-Based Inpainting (`app/worker.py`, `app/server.py`, `app/static/app.js`):** Interactive HTML5 `<canvas>` brush & eraser modal (`Inpaint` on any gallery card or inside Remix) with adjustable brush size, 15-step Undo, Clear Mask, and strength slider (`0.30–1.00`). Uses dilated Gaussian-feathered `SetLatentNoiseMask` (and `VAEEncodeForInpaint` at `0.94+` denoise) plus feathered RGB alpha compositing so unpainted pixels stay 100% untouched.
+- **1-Click `2×` Tiled Hi-Res Image Upscaling (`POST /api/upscale-image`, `2×` gallery button):** Upscales images `2×` out of the box using `VAEEncodeTiled` / `VAEDecodeTiled` + a 12-step `DPM++ 2M Karras` detail refinement pass (automatically restoring the image's embedded checkpoint/LoRAs/prompt recipe), and auto-runs neural ESRGAN upscalers first when present in `models/upscale_models/` or linked external ComfyUI/Forge folders.
+- **Gallery `★` Favorites, Filter Pills & Instant Prompt Search (`app/config.py`, `app/server.py`, `app/static/app.js`):** Added per-folder `.graphless_favorites.json` persistence, accidental-delete lock (`HTTP 409`) on starred keepers, `All | ★ Favorites | Images | Videos` filter pills, and `<0.1ms` PNG `tEXt` header indexing for instant filename + prompt search.
+- **Beginner ZIP Onboarding (`README.md`):** Added a direct **Download Graphless v0.3.0 — ZIP** link and 3-step no-Git Windows walkthrough right below the README introduction.
+
 ## [0.2.4] - 2026-12-26
 
 ### Project Rebrand to Graphless

@@ -14,6 +14,9 @@ let lastExtraModelsSynced = null;
 let lastCkptSig = '';
 let lastLoraSig = '';
 let statusInFlight = false;
+let rawGalleryItems = [];
+let galleryFilterMode = 'all';
+let gallerySearchQuery = '';
 
 function escapeHtml(s) {
   return String(s).replace(/[&<>"']/g, c => ({
@@ -553,6 +556,7 @@ async function stopJob(jobId) {
 
 function openLightbox(kind, url) {
   const lb = document.getElementById('lightbox');
+  delete lb.dataset.lockBackdrop;
   const el = document.createElement(kind === 'video' ? 'video' : 'img');
   el.src = url;
   if (kind === 'video') {
@@ -566,8 +570,378 @@ function openLightbox(kind, url) {
 
 function closeLightbox() {
   const lb = document.getElementById('lightbox');
+  delete lb.dataset.lockBackdrop;
   lb.classList.add('hidden');
   lb.replaceChildren();
+}
+
+async function openInpaintModal(opts) {
+  const srcPath = opts.filePath || '';
+  const srcB64 = opts.imageB64 || '';
+  const srcName = opts.fileName || 'Selected Image';
+  if (!srcPath && !srcB64) {
+    setImgStatus('Choose or drop a Remix image first (or click Inpaint on any gallery image)!', true);
+    return;
+  }
+  const imgUrl = srcB64 || ('/api/file?path=' + encodeURIComponent(srcPath));
+
+  // Pre-fetch embedded recipe prompt if available so user only edits what they want changed
+  let initialPrompt = document.getElementById('promptInput').value.trim();
+  let recipePreset = document.getElementById('presetSelect').value;
+  let recipeCkpt = document.getElementById('ckptSelect').value || '';
+  if (srcPath && srcPath.toLowerCase().endsWith('.png')) {
+    try {
+      const rRes = await fetch('/api/recipe?path=' + encodeURIComponent(srcPath));
+      const rData = await rRes.json();
+      if (rData.ok && rData.recipe) {
+        if (rData.recipe.prompt) initialPrompt = rData.recipe.prompt;
+        if (rData.recipe.preset) recipePreset = rData.recipe.preset;
+        if (rData.recipe.checkpoint) recipeCkpt = rData.recipe.checkpoint;
+      }
+    } catch (_) {}
+  }
+
+  const lb = document.getElementById('lightbox');
+  lb.dataset.lockBackdrop = '1';
+  const card = document.createElement('div');
+  card.className = 'modal-card inpaint-modal';
+
+  const head = document.createElement('div');
+  head.className = 'section-head';
+  const title = document.createElement('div');
+  title.className = 'section-title-gold';
+  title.textContent = `BRUSH INPAINT / REPAIR — ${srcName}`;
+  const cancelBtn = document.createElement('button');
+  cancelBtn.type = 'button';
+  cancelBtn.className = 'btn-compact';
+  cancelBtn.textContent = 'Cancel';
+  cancelBtn.addEventListener('click', closeLightbox);
+  head.append(title, cancelBtn);
+
+  const hint = document.createElement('div');
+  hint.className = 'sub-hint';
+  hint.textContent = 'Paint magenta over the area you want to repair or replace (e.g. hand, eyes, outfit). Everything left unpainted stays 100% untouched.';
+
+  const toolbar = document.createElement('div');
+  toolbar.className = 'inpaint-toolbar';
+
+  const btnBrush = document.createElement('button');
+  btnBrush.type = 'button';
+  btnBrush.className = 'btn-compact tool-btn active';
+  btnBrush.textContent = 'Paint Brush';
+
+  const btnErase = document.createElement('button');
+  btnErase.type = 'button';
+  btnErase.className = 'btn-compact tool-btn';
+  btnErase.textContent = 'Eraser';
+
+  const sizeField = document.createElement('div');
+  sizeField.className = 'range-wrap';
+  const sizeLbl = document.createElement('span');
+  sizeLbl.textContent = 'Size: 44px';
+  const sizeSlider = document.createElement('input');
+  sizeSlider.type = 'range';
+  sizeSlider.min = '8';
+  sizeSlider.max = '160';
+  sizeSlider.value = '44';
+  sizeField.append(sizeLbl, sizeSlider);
+
+  const btnUndo = document.createElement('button');
+  btnUndo.type = 'button';
+  btnUndo.className = 'btn-compact';
+  btnUndo.textContent = 'Undo';
+
+  const btnClearMask = document.createElement('button');
+  btnClearMask.type = 'button';
+  btnClearMask.className = 'btn-compact';
+  btnClearMask.textContent = 'Clear Mask';
+
+  const dnField = document.createElement('div');
+  dnField.className = 'range-wrap';
+  const dnLbl = document.createElement('span');
+  dnLbl.textContent = 'Strength: 0.85';
+  const dnSlider = document.createElement('input');
+  dnSlider.type = 'range';
+  dnSlider.min = '0.30';
+  dnSlider.max = '1.00';
+  dnSlider.step = '0.02';
+  dnSlider.value = '0.85';
+  dnField.append(dnLbl, dnSlider);
+
+  toolbar.append(btnBrush, btnErase, sizeField, btnUndo, btnClearMask, dnField);
+
+  const canvasWrap = document.createElement('div');
+  canvasWrap.className = 'inpaint-canvas-wrap';
+  const stage = document.createElement('div');
+  stage.className = 'inpaint-stage';
+  const bgImg = document.createElement('img');
+  bgImg.className = 'inpaint-bg-img';
+  bgImg.alt = 'Inpaint source';
+  const overlayCanvas = document.createElement('canvas');
+  overlayCanvas.className = 'inpaint-overlay-canvas';
+  stage.append(bgImg, overlayCanvas);
+  canvasWrap.appendChild(stage);
+
+  const promptBox = document.createElement('textarea');
+  promptBox.className = 'inpaint-prompt-input';
+  promptBox.placeholder = 'Describe the fixed image or what should appear in the painted area...';
+  promptBox.value = initialPrompt;
+
+  const foot = document.createElement('div');
+  foot.className = 'section-head';
+  const statusSpan = document.createElement('div');
+  statusSpan.className = 'sub-hint';
+  statusSpan.textContent = 'Tip: 0.50–0.68 = subtle face/hand polish • 0.75–0.85 = fix anatomy or restyle outfit • 0.95+ = full replacement.';
+  const runBtn = document.createElement('button');
+  runBtn.type = 'button';
+  runBtn.className = 'primary';
+  runBtn.textContent = 'Generate Inpaint';
+  foot.append(statusSpan, runBtn);
+
+  card.append(head, hint, toolbar, canvasWrap, promptBox, foot);
+  lb.replaceChildren(card);
+  lb.classList.remove('hidden');
+
+  // Offscreen pure black/white mask canvas
+  const maskCanvas = document.createElement('canvas');
+  const overlayCtx = overlayCanvas.getContext('2d', { willReadFrequently: true });
+  const maskCtx = maskCanvas.getContext('2d', { willReadFrequently: true });
+  const undoStack = [];
+  let toolMode = 'brush';
+  let brushRadius = 44;
+  let drawing = false;
+  let lastPt = null;
+  let hasPainted = false;
+
+  btnBrush.addEventListener('click', () => {
+    toolMode = 'brush';
+    btnBrush.classList.add('active');
+    btnErase.classList.remove('active');
+  });
+  btnErase.addEventListener('click', () => {
+    toolMode = 'erase';
+    btnErase.classList.add('active');
+    btnBrush.classList.remove('active');
+  });
+  sizeSlider.addEventListener('input', () => {
+    brushRadius = Number(sizeSlider.value) || 44;
+    sizeLbl.textContent = `Size: ${brushRadius}px`;
+  });
+  dnSlider.addEventListener('input', () => {
+    dnLbl.textContent = `Strength: ${Number(dnSlider.value).toFixed(2)}`;
+  });
+
+  function pushUndo() {
+    if (!overlayCanvas.width || !overlayCanvas.height) return;
+    if (undoStack.length >= 15) undoStack.shift();
+    undoStack.push({
+      ov: overlayCtx.getImageData(0, 0, overlayCanvas.width, overlayCanvas.height),
+      mk: maskCtx.getImageData(0, 0, maskCanvas.width, maskCanvas.height),
+      painted: hasPainted
+    });
+  }
+
+  btnUndo.addEventListener('click', () => {
+    const snap = undoStack.pop();
+    if (!snap) return;
+    overlayCtx.putImageData(snap.ov, 0, 0);
+    maskCtx.putImageData(snap.mk, 0, 0);
+    hasPainted = snap.painted;
+  });
+
+  btnClearMask.addEventListener('click', () => {
+    if (!overlayCanvas.width) return;
+    pushUndo();
+    overlayCtx.clearRect(0, 0, overlayCanvas.width, overlayCanvas.height);
+    maskCtx.fillStyle = '#000000';
+    maskCtx.fillRect(0, 0, maskCanvas.width, maskCanvas.height);
+    hasPainted = false;
+  });
+
+  function canvasCoords(ev) {
+    const rect = overlayCanvas.getBoundingClientRect();
+    const scaleX = overlayCanvas.width / Math.max(1, rect.width);
+    const scaleY = overlayCanvas.height / Math.max(1, rect.height);
+    return {
+      x: (ev.clientX - rect.left) * scaleX,
+      y: (ev.clientY - rect.top) * scaleY,
+      scale: (scaleX + scaleY) * 0.5
+    };
+  }
+
+  function strokeSegment(fromPt, toPt) {
+    const r = Math.max(4, brushRadius * (toPt.scale || 1) * 0.5);
+    overlayCtx.save();
+    overlayCtx.lineCap = 'round';
+    overlayCtx.lineJoin = 'round';
+    overlayCtx.lineWidth = r * 2;
+    if (toolMode === 'erase') {
+      overlayCtx.globalCompositeOperation = 'destination-out';
+      overlayCtx.strokeStyle = 'rgba(0,0,0,1)';
+    } else {
+      overlayCtx.globalCompositeOperation = 'source-over';
+      overlayCtx.strokeStyle = '#f472b6';
+      hasPainted = true;
+    }
+    overlayCtx.beginPath();
+    overlayCtx.moveTo(fromPt.x, fromPt.y);
+    overlayCtx.lineTo(toPt.x, toPt.y);
+    overlayCtx.stroke();
+    overlayCtx.restore();
+
+    maskCtx.save();
+    maskCtx.lineCap = 'round';
+    maskCtx.lineJoin = 'round';
+    maskCtx.lineWidth = r * 2;
+    maskCtx.globalCompositeOperation = 'source-over';
+    maskCtx.strokeStyle = toolMode === 'erase' ? '#000000' : '#ffffff';
+    maskCtx.beginPath();
+    maskCtx.moveTo(fromPt.x, fromPt.y);
+    maskCtx.lineTo(toPt.x, toPt.y);
+    maskCtx.stroke();
+    maskCtx.restore();
+  }
+
+  overlayCanvas.addEventListener('pointerdown', (ev) => {
+    if (!overlayCanvas.width) return;
+    ev.preventDefault();
+    overlayCanvas.setPointerCapture(ev.pointerId);
+    pushUndo();
+    drawing = true;
+    const pt = canvasCoords(ev);
+    lastPt = pt;
+    strokeSegment(pt, pt);
+  });
+  overlayCanvas.addEventListener('pointermove', (ev) => {
+    if (!drawing || !lastPt) return;
+    ev.preventDefault();
+    const pt = canvasCoords(ev);
+    strokeSegment(lastPt, pt);
+    lastPt = pt;
+  });
+  const endStroke = () => { drawing = false; lastPt = null; };
+  overlayCanvas.addEventListener('pointerup', endStroke);
+  overlayCanvas.addEventListener('pointercancel', endStroke);
+
+  bgImg.addEventListener('load', () => {
+    const w = bgImg.naturalWidth || 864;
+    const h = bgImg.naturalHeight || 1152;
+    overlayCanvas.width = w;
+    overlayCanvas.height = h;
+    maskCanvas.width = w;
+    maskCanvas.height = h;
+    overlayCtx.clearRect(0, 0, w, h);
+    maskCtx.fillStyle = '#000000';
+    maskCtx.fillRect(0, 0, w, h);
+  });
+  bgImg.src = imgUrl;
+
+  runBtn.addEventListener('click', async () => {
+    const promptTxt = promptBox.value.trim();
+    if (!promptTxt) {
+      statusSpan.textContent = 'Enter a prompt describing what to generate in the masked region.';
+      return;
+    }
+    // Check that mask actually contains white pixels
+    const mData = maskCtx.getImageData(0, 0, maskCanvas.width || 1, maskCanvas.height || 1).data;
+    let anyWhite = false;
+    for (let i = 0; i < mData.length; i += 16) {
+      if (mData[i] > 16) { anyWhite = true; break; }
+    }
+    if (!hasPainted || !anyWhite) {
+      statusSpan.textContent = 'Paint over the area you want to repair or change first!';
+      return;
+    }
+
+    runBtn.disabled = true;
+    runBtn.textContent = 'Queueing Inpaint...';
+    try {
+      const payload = {
+        prompt: promptTxt,
+        output_dir: document.getElementById('folderInput').value.trim(),
+        checkpoint: document.getElementById('ckptSelect').value || recipeCkpt,
+        lora_name: document.getElementById('imgLoraSelect').value || '',
+        lora_strength: parseFloat(document.getElementById('imgLoraStrength').value || '0.80'),
+        lora2_name: document.getElementById('imgLora2Select').value || '',
+        lora2_strength: parseFloat(document.getElementById('imgLora2Strength').value || '0.70'),
+        preset: recipePreset || document.getElementById('presetSelect').value,
+        count: 1,
+        seed: parseInt(document.getElementById('seedInput').value || '0', 10),
+        steps: parseInt(document.getElementById('stepsInput').value || '24', 10),
+        cfg: parseFloat(document.getElementById('cfgInput').value || '6.0'),
+        sampler_preset: document.getElementById('samplerSelect').value || 'euler_a',
+        negative_prompt: document.getElementById('negInput').value.trim(),
+        embed_recipe: document.getElementById('embedRecipeCheck') ? document.getElementById('embedRecipeCheck').checked : true,
+        remix_image_path: srcPath,
+        remix_image_b64: srcB64,
+        inpaint_mask_b64: maskCanvas.toDataURL('image/png'),
+        denoise: parseFloat(dnSlider.value || '0.85')
+      };
+      const res = await fetch('/api/generate-image', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+      const data = await res.json();
+      if (!data.ok) {
+        statusSpan.textContent = data.error || 'Inpaint request failed';
+        runBtn.disabled = false;
+        runBtn.textContent = 'Generate Inpaint';
+        return;
+      }
+      closeLightbox();
+      setMode('image');
+      setImgStatus(`Brush Inpaint queued for ${srcName} — watch live step progress below!`);
+      refreshStatus();
+    } catch (err) {
+      statusSpan.textContent = 'Inpaint failed: ' + (err && err.message ? err.message : String(err));
+      runBtn.disabled = false;
+      runBtn.textContent = 'Generate Inpaint';
+    }
+  });
+}
+
+async function upscaleFromGallery(filePath, fileName) {
+  if (!filePath) return;
+  try {
+    setImgStatus(`Queueing 2× Hi-Res Upscale for ${fileName}...`);
+    const res = await fetch('/api/upscale-image', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        image_path: filePath,
+        scale: 2.0,
+        output_dir: document.getElementById('folderInput').value.trim(),
+        checkpoint: document.getElementById('ckptSelect').value || '',
+        embed_recipe: document.getElementById('embedRecipeCheck') ? document.getElementById('embedRecipeCheck').checked : true
+      })
+    });
+    const data = await res.json();
+    if (!data.ok) {
+      setImgStatus(data.error || 'Failed to queue 2× upscale', true);
+    } else {
+      setImgStatus(`2× Hi-Res Upscale queued for ${fileName} — watch live progress below!`);
+    }
+    refreshStatus();
+  } catch (err) {
+    setImgStatus('Upscale failed: ' + (err && err.message ? err.message : String(err)), true);
+  }
+}
+
+async function toggleGalleryFavorite(filePath) {
+  if (!filePath) return;
+  try {
+    const res = await fetch('/api/toggle-favorite', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ path: filePath })
+    });
+    const data = await res.json();
+    if (data.ok && data.gallery) {
+      lastGallerySig = '';
+      renderGallery(data.gallery);
+    }
+  } catch (_) {}
 }
 
 async function openDoctorModal() {
@@ -711,24 +1085,49 @@ function renderJobs(jobs) {
   return hasActive;
 }
 
-function renderGallery(items) {
+function renderGallery(items, forceRender = false) {
+  if (Array.isArray(items)) {
+    rawGalleryItems = items;
+  }
+  const source = rawGalleryItems || [];
   const grid = document.getElementById('galleryGrid');
-  if (!items || !items.length) {
+  if (!source.length) {
     if (lastGallerySig !== '__empty__') {
       lastGallerySig = '__empty__';
       grid.innerHTML = '<div class="muted-empty">No images or videos in this folder yet. Type a prompt above and hit Generate!</div>';
     }
     return;
   }
-  const sig = items.map(it => `${it.path}|${it.mtime}|${it.size_kb}`).join(';');
-  if (sig === lastGallerySig) return;
+
+  const q = (gallerySearchQuery || '').trim().toLowerCase();
+  const filtered = source.filter(it => {
+    if (galleryFilterMode === 'fav' && !it.favorite) return false;
+    if (galleryFilterMode === 'image' && it.kind !== 'image') return false;
+    if (galleryFilterMode === 'video' && it.kind !== 'video') return false;
+    if (q) {
+      const hay = `${it.filename || ''} ${it.prompt || ''}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+
+  const sig = `${galleryFilterMode}|${q}|` + filtered.map(it => `${it.path}|${it.mtime}|${it.size_kb}|${it.favorite ? 1 : 0}`).join(';');
+  if (!forceRender && sig === lastGallerySig) return;
   lastGallerySig = sig;
-  grid.innerHTML = items.map(it => {
+
+  if (!filtered.length) {
+    grid.innerHTML = '<div class="muted-empty">No creations match the active gallery filter or search query.</div>';
+    return;
+  }
+
+  grid.innerHTML = filtered.map(it => {
     const url = '/api/file?path=' + encodeURIComponent(it.path);
     const escUrl = escapeHtml(url);
     const escPath = escapeHtml(it.path);
     const escName = escapeHtml(it.filename);
     const escKind = escapeHtml(it.kind);
+    const isFav = !!it.favorite;
+    const starBtn = `<button type="button" class="fav-star-btn${isFav ? ' active' : ''}" data-action="fav" data-path="${escPath}" title="${isFav ? 'Unstar favorite' : 'Star as ★ Favorite (locks against accidental delete)'}">${isFav ? '★' : '☆'}</button>`;
     const mediaHtml = it.kind === 'video'
       ? `<video class="media-thumb video" src="${escUrl}" preload="metadata" muted loop playsinline data-action="lightbox" data-kind="video" data-url="${escUrl}"></video>`
       : `<img class="media-thumb" src="${escUrl}" loading="lazy" data-action="lightbox" data-kind="image" data-url="${escUrl}" />`;
@@ -738,18 +1137,30 @@ function renderGallery(items) {
     const actionBtns = it.kind === 'image'
       ? `<button type="button" class="secondary" data-action="animate" data-path="${escPath}" data-filename="${escName}">Animate</button>` +
         `<button type="button" data-action="pose-ref" data-path="${escPath}" data-filename="${escName}">Pose Ref</button>` +
-        `<button type="button" class="accent" data-action="remix" data-path="${escPath}" data-filename="${escName}" title="Create Img2Img variations or restyle">Remix</button>` +
+        `<button type="button" class="accent" data-action="inpaint" data-path="${escPath}" data-filename="${escName}" title="Paint brush mask to repair hands, faces, or outfits">Inpaint</button>` +
+        `<button type="button" class="secondary" data-action="upscale" data-path="${escPath}" data-filename="${escName}" title="1-click 2× Hi-Res detail upscale">2×</button>` +
+        `<button type="button" data-action="remix" data-path="${escPath}" data-filename="${escName}" title="Create Img2Img variations or restyle">Remix</button>` +
         reuseBtn
       : `<button type="button" class="secondary" data-action="extend-video" data-path="${escPath}" data-filename="${escName}">Extend</button>` +
         `<button type="button" data-action="lightbox" data-kind="${escKind}" data-url="${escUrl}">View</button>`;
+    const delBtn = isFav
+      ? `<button type="button" disabled title="Starred ★ Favorite — unstar first before deleting">★ Locked</button>`
+      : `<button type="button" class="danger" data-action="delete" data-path="${escPath}" title="Click twice to delete (or Shift+Click for instant delete)">Delete</button>`;
+    const promptHint = it.prompt
+      ? `<div class="media-prompt-hint" title="${escapeHtml(it.prompt)}">${escapeHtml(it.prompt)}</div>`
+      : '';
     return `
-      <div class="media-card">
-        ${mediaHtml}
+      <div class="media-card${isFav ? ' is-fav' : ''}">
+        <div class="thumb-wrap">
+          ${starBtn}
+          ${mediaHtml}
+        </div>
         <div class="media-meta">
           <div class="media-name">${escName}<br/>${escapeHtml(it.mtime)} • ${escapeHtml(it.size_kb)} KB</div>
+          ${promptHint}
           <div class="media-actions">
             ${actionBtns}
-            <button type="button" class="danger" data-action="delete" data-path="${escPath}" title="Click twice to delete (or Shift+Click for instant delete)">Delete</button>
+            ${delBtn}
           </div>
         </div>
       </div>
@@ -962,6 +1373,14 @@ function wireEvents() {
     e.stopPropagation();
     document.getElementById('remixFileInput').click();
   });
+  document.getElementById('btnOpenRemixInpaint').addEventListener('click', (e) => {
+    e.stopPropagation();
+    openInpaintModal({
+      filePath: selectedRemixImagePath,
+      imageB64: selectedRemixImageB64,
+      fileName: selectedRemixImagePath ? selectedRemixImagePath.split(/[\\/]/).pop() : 'Remix Image'
+    });
+  });
   document.getElementById('btnClearRemix').addEventListener('click', (e) => {
     e.stopPropagation();
     clearRemixImage();
@@ -1018,6 +1437,24 @@ function wireEvents() {
     if (target) stopJob(target.dataset.jobId || '');
   });
 
+  const filterBar = document.getElementById('galleryFilterBar');
+  if (filterBar) {
+    filterBar.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-filter]');
+      if (!btn) return;
+      galleryFilterMode = btn.dataset.filter || 'all';
+      filterBar.querySelectorAll('.filter-pill').forEach(p => p.classList.toggle('active', p === btn));
+      renderGallery(null, true);
+    });
+  }
+  const searchInput = document.getElementById('gallerySearchInput');
+  if (searchInput) {
+    searchInput.addEventListener('input', () => {
+      gallerySearchQuery = searchInput.value || '';
+      renderGallery(null, true);
+    });
+  }
+
   const grid = document.getElementById('galleryGrid');
   grid.addEventListener('click', (e) => {
     const target = e.target.closest('[data-action]');
@@ -1026,6 +1463,9 @@ function wireEvents() {
     if (action === 'animate') sendToVideoTab(target.dataset.path || '', target.dataset.filename || '');
     else if (action === 'extend-video') sendVideoToExtend(target.dataset.path || '', target.dataset.filename || '');
     else if (action === 'pose-ref') sendToPoseRef(target.dataset.path || '', target.dataset.filename || '');
+    else if (action === 'inpaint') openInpaintModal({ filePath: target.dataset.path || '', fileName: target.dataset.filename || '' });
+    else if (action === 'upscale') upscaleFromGallery(target.dataset.path || '', target.dataset.filename || '');
+    else if (action === 'fav') toggleGalleryFavorite(target.dataset.path || '');
     else if (action === 'remix') sendToRemix(target.dataset.path || '', target.dataset.filename || '');
     else if (action === 'reuse') reuseRecipeFromGallery(target.dataset.path || '', target.dataset.filename || '');
     else if (action === 'lightbox') openLightbox(target.dataset.kind || 'image', target.dataset.url || '');
@@ -1042,7 +1482,7 @@ function wireEvents() {
 
   const lb = document.getElementById('lightbox');
   lb.addEventListener('click', (e) => {
-    if (e.target === lb) closeLightbox();
+    if (e.target === lb && !lb.dataset.lockBackdrop) closeLightbox();
   });
   window.addEventListener('dragover', (e) => e.preventDefault());
   window.addEventListener('drop', (e) => e.preventDefault());

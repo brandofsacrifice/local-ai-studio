@@ -215,7 +215,7 @@ def validate_safe_external_models_dir(candidate: Path) -> Path:
 
 
 def resolve_extra_model_subdirs(raw_dir: str) -> Dict[str, List[Path]]:
-    out: Dict[str, List[Path]] = {"checkpoints": [], "loras": []}
+    out: Dict[str, List[Path]] = {"checkpoints": [], "loras": [], "upscale_models": []}
     cleaned = (raw_dir or "").strip()
     if not cleaned:
         return out
@@ -244,8 +244,18 @@ def resolve_extra_model_subdirs(raw_dir: str) -> Dict[str, List[Path]]:
         if lc.is_dir() and lc not in out["loras"]:
             out["loras"].append(lc)
 
+    upscale_candidates = [
+        base / "models" / "upscale_models",
+        base / "upscale_models",
+        base / "models" / "ESRGAN",
+        base / "models" / "RealESRGAN",
+    ]
+    for uc in upscale_candidates:
+        if uc.is_dir() and uc not in out["upscale_models"]:
+            out["upscale_models"].append(uc)
+
     # Fallback: user pointed directly at a flat folder containing .safetensors / .ckpt checkpoints
-    if not out["checkpoints"] and not out["loras"]:
+    if not out["checkpoints"] and not out["loras"] and not out["upscale_models"]:
         has_weights = any(
             f.is_file() and not f.name.startswith(".") and f.suffix.lower() in {".safetensors", ".ckpt"}
             for f in base.iterdir()
@@ -451,24 +461,146 @@ def resolve_wan14b_lora_pair(lora_name: str, avail_loras: List[str]) -> Tuple[st
     return lora_name, lora_name, False
 
 
-def list_gallery_files(folder: Path, limit: int = 36) -> List[Dict[str, Any]]:
+def list_upscale_models() -> List[str]:
+    dirs = [COMFY_DIR / "models" / "upscale_models"]
+    extra = resolve_extra_model_subdirs(get_extra_model_dir())
+    for ed in extra["upscale_models"]:
+        if ed not in dirs:
+            dirs.append(ed)
+    seen: Set[str] = set()
+    for d in dirs:
+        if not d.is_dir():
+            continue
+        for p in d.iterdir():
+            if p.is_file() and not p.name.startswith(".") and p.suffix.lower() in {".safetensors", ".pth", ".pt"}:
+                seen.add(p.name)
+    return sorted(seen)
+
+
+_FAV_LOCK = threading.Lock()
+FAVORITES_FILENAME = ".graphless_favorites.json"
+_PROMPT_META_CACHE: Dict[str, Tuple[int, str]] = {}
+
+
+def _favorites_file(folder: Path) -> Path:
+    return folder / FAVORITES_FILENAME
+
+
+def load_favorites(folder: Path) -> Set[str]:
+    fp = _favorites_file(folder)
+    if not fp.is_file():
+        return set()
+    try:
+        data = json.loads(fp.read_text(encoding="utf-8"))
+        if isinstance(data, list):
+            return {str(x) for x in data if isinstance(x, str) and x}
+        if isinstance(data, dict) and isinstance(data.get("favorites"), list):
+            return {str(x) for x in data["favorites"] if isinstance(x, str) and x}
+    except Exception:
+        pass
+    return set()
+
+
+def save_favorites(folder: Path, favs: Set[str]) -> None:
+    folder.mkdir(parents=True, exist_ok=True)
+    fp = _favorites_file(folder)
+    tmp = folder / f".tmp_{FAVORITES_FILENAME}"
+    tmp.write_text(json.dumps({"favorites": sorted(favs)}, indent=2), encoding="utf-8")
+    os.replace(str(tmp), str(fp))
+
+
+def is_favorite_file(fpath: Path) -> bool:
+    with _FAV_LOCK:
+        return fpath.name in load_favorites(fpath.parent)
+
+
+def toggle_favorite_file(fpath: Path, explicit: Optional[bool] = None) -> bool:
+    with _FAV_LOCK:
+        favs = load_favorites(fpath.parent)
+        now_fav = (not (fpath.name in favs)) if explicit is None else bool(explicit)
+        if now_fav:
+            favs.add(fpath.name)
+        else:
+            favs.discard(fpath.name)
+        save_favorites(fpath.parent, favs)
+        return now_fav
+
+
+def _fast_read_png_prompt(path: Path, mtime_ns: int) -> str:
+    """Read embedded prompt snippet from PNG tEXt header chunks in <0.1ms without decoding pixels."""
+    cache_key = str(path)
+    cached = _PROMPT_META_CACHE.get(cache_key)
+    if cached is not None and cached[0] == mtime_ns:
+        return cached[1]
+    prompt_str = ""
+    try:
+        with path.open("rb") as f:
+            sig = f.read(8)
+            if sig == b"\x89PNG\r\n\x1a\n":
+                for _ in range(16):
+                    hdr = f.read(8)
+                    if len(hdr) < 8:
+                        break
+                    length = struct.unpack(">I", hdr[:4])[0]
+                    ctype = hdr[4:8]
+                    if ctype == b"IDAT" or ctype == b"IEND":
+                        break
+                    if ctype == b"tEXt" and 0 < length <= 65536:
+                        data = f.read(length)
+                        f.read(4)  # CRC
+                        if b"\x00" in data:
+                            k_bytes, v_bytes = data.split(b"\x00", 1)
+                            key = k_bytes.decode("latin-1", errors="ignore")
+                            if key in (PNG_RECIPE_KEY, LEGACY_PNG_RECIPE_KEY):
+                                obj = json.loads(v_bytes.decode("utf-8", errors="ignore"))
+                                if isinstance(obj, dict):
+                                    prompt_str = str(obj.get("prompt", "") or "")[:240]
+                                break
+                    else:
+                        f.seek(length + 4, os.SEEK_CUR)
+    except Exception:
+        pass
+    if len(_PROMPT_META_CACHE) > 2048:
+        _PROMPT_META_CACHE.clear()
+    _PROMPT_META_CACHE[cache_key] = (mtime_ns, prompt_str)
+    return prompt_str
+
+
+def list_gallery_files(folder: Path, limit: int = 120) -> List[Dict[str, Any]]:
     if not folder.exists():
         return []
     exts = {".png", ".jpg", ".jpeg", ".webp", ".mp4"}
+    favs = load_favorites(folder)
     items = [p for p in folder.iterdir() if p.is_file() and not p.name.startswith(".") and p.suffix.lower() in exts]
     items.sort(key=lambda p: p.stat().st_mtime, reverse=True)
-    out = []
+
+    # Always keep all favorited files visible even if folder exceeds `limit`
+    selected: List[Path] = []
+    seen_names: Set[str] = set()
     for p in items[:limit]:
+        selected.append(p)
+        seen_names.add(p.name)
+    for p in items[limit:]:
+        if p.name in favs and p.name not in seen_names:
+            selected.append(p)
+            seen_names.add(p.name)
+
+    out = []
+    for p in selected:
         try:
             st = p.stat()
         except OSError:
             continue
+        is_png = p.suffix.lower() == ".png"
         kind = "video" if p.suffix.lower() == ".mp4" else "image"
+        prompt_snip = _fast_read_png_prompt(p, getattr(st, "st_mtime_ns", int(st.st_mtime * 1e9))) if is_png else ""
         out.append({
             "kind": kind,
             "filename": p.name,
             "path": str(p),
-            "has_recipe": p.suffix.lower() == ".png",
+            "favorite": p.name in favs,
+            "has_recipe": is_png,
+            "prompt": prompt_snip,
             "size_kb": round(st.st_size / 1024.0, 1),
             "mtime": datetime.fromtimestamp(st.st_mtime).strftime("%Y-%m-%d %H:%M"),
         })

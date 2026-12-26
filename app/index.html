@@ -12,7 +12,7 @@
   <div class="brand">GRAPHLESS &nbsp;•&nbsp; Free, Local &amp; Uncensored Image + Video Gen</div>
   <div class="header-right">
     <button type="button" class="header-btn secondary" id="btnDoctor">Doctor</button>
-    <button type="button" class="header-btn" id="btnLicenses">Licenses • v0.2.4</button>
+    <button type="button" class="header-btn" id="btnLicenses">Licenses • v0.3.0</button>
     <div class="gpu-pill" id="gpuPill">Connecting to local GPU...</div>
   </div>
 </header>
@@ -167,6 +167,7 @@
           </div>
           <input id="remixFileInput" type="file" accept="image/*" class="hidden" />
           <button type="button" class="secondary" id="btnPickRemix">Choose Remix Image...</button>
+          <button type="button" class="accent" id="btnOpenRemixInpaint">Paint Inpaint Mask...</button>
           <button type="button" id="btnClearRemix">Clear Remix</button>
           <div class="field">
             <label for="remixDenoiseSlider">Variation Denoise (<span id="remixDenoiseVal">0.55</span>)</label>
@@ -342,9 +343,18 @@
     <div class="section-head">
       <div>
         <div class="section-title-gold">OUTPUT FOLDER GALLERY</div>
-        <div class="sub-hint">1-click <strong>Animate</strong>, <strong>Pose Ref</strong>, <strong>Remix</strong> (Img2Img), or <strong>Reuse</strong> (restores prompt &amp; seed) • Click <strong>Delete</strong> twice to confirm (or <strong>Shift+Click</strong>).</div>
+        <div class="sub-hint">1-click <strong>Animate</strong>, <strong>Pose Ref</strong>, <strong>Inpaint</strong> (brush repair), <strong>2×</strong> (hi-res upscale), <strong>Remix</strong>, or <strong>Reuse</strong> • Star <strong>★</strong> favorites to organize &amp; lock against accidental delete.</div>
       </div>
-      <button type="button" id="btnRefreshGallery">Refresh</button>
+      <div class="gallery-toolbar">
+        <div class="filter-pills" id="galleryFilterBar">
+          <button type="button" class="filter-pill active" data-filter="all">All</button>
+          <button type="button" class="filter-pill" data-filter="fav">★ Favorites</button>
+          <button type="button" class="filter-pill" data-filter="image">Images</button>
+          <button type="button" class="filter-pill" data-filter="video">Videos</button>
+        </div>
+        <input id="gallerySearchInput" class="gallery-search" type="text" placeholder="Search filename or prompt..." />
+        <button type="button" id="btnRefreshGallery">Refresh</button>
+      </div>
     </div>
     <div class="gallery-grid" id="galleryGrid"></div>
   </section>

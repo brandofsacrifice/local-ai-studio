@@ -254,6 +254,113 @@ class SecurityAndAPITests(unittest.TestCase):
             srv.shutdown()
             srv.server_close()
 
+    def test_favorites_delete_protection_inpaint_and_upscale_guards(self):
+        import base64
+        import io
+        import struct
+        import zlib
+
+        def _make_png_with_text(key: str, text_val: str) -> bytes:
+            def _chunk(ctype: bytes, data: bytes) -> bytes:
+                return struct.pack(">I", len(data)) + ctype + data + struct.pack(">I", zlib.crc32(ctype + data) & 0xFFFFFFFF)
+
+            ihdr = struct.pack(">IIBBBBB", 2, 2, 8, 2, 0, 0, 0)
+            text_data = key.encode("latin-1") + b"\x00" + text_val.encode("utf-8")
+            raw_scan = b"\x00\x28\x3c\x5a\x28\x3c\x5a\x00\x28\x3c\x5a\x28\x3c\x5a"
+            return (
+                b"\x89PNG\r\n\x1a\n"
+                + _chunk(b"IHDR", ihdr)
+                + _chunk(b"tEXt", text_data)
+                + _chunk(b"IDAT", zlib.compress(raw_scan))
+                + _chunk(b"IEND", b"")
+            )
+
+        keeper_bytes = _make_png_with_text(
+            config.PNG_RECIPE_KEY,
+            json.dumps({"prompt": "crimson valkyrie on sunlit balcony", "seed": 101}),
+        )
+        dummy_mask_b64 = "data:image/png;base64," + base64.b64encode(keeper_bytes).decode("ascii")
+
+        # Verify mask loader handles both black/white and RGBA alpha masks when Pillow is present
+        try:
+            from PIL import Image
+            from worker import load_mask_pil_from_b64
+
+            bw_buf = io.BytesIO()
+            bw_im = Image.new("L", (32, 32), 0)
+            bw_im.putpixel((16, 16), 255)
+            bw_im.save(bw_buf, format="PNG")
+            m1 = load_mask_pil_from_b64("data:image/png;base64," + base64.b64encode(bw_buf.getvalue()).decode("ascii"))
+            self.assertEqual(m1.getextrema(), (0, 255))
+
+            rgba_buf = io.BytesIO()
+            rgba_im = Image.new("RGBA", (32, 32), (0, 0, 0, 0))
+            rgba_im.putpixel((10, 10), (244, 114, 182, 255))
+            rgba_im.save(rgba_buf, format="PNG")
+            m2 = load_mask_pil_from_b64("data:image/png;base64," + base64.b64encode(rgba_buf.getvalue()).decode("ascii"))
+            self.assertEqual(m2.getextrema(), (0, 255))
+        except ImportError:
+            pass
+
+        keeper = self.out_dir / "keeper_heroine.png"
+        keeper.write_bytes(keeper_bytes)
+
+        outside = self.tmp_path / "outside_target.png"
+        outside.write_bytes(keeper_bytes)
+
+        srv, base = self._start_server(api_token=None)
+        try:
+            def post_json(route, payload):
+                req = urllib.request.Request(
+                    f"{base}{route}",
+                    data=json.dumps(payload).encode("utf-8"),
+                    method="POST",
+                    headers={"Content-Type": "application/json", "Origin": base},
+                )
+                return json.loads(urllib.request.urlopen(req).read().decode("utf-8"))
+
+            def expect_post_err(route, payload, expected_code):
+                req = urllib.request.Request(
+                    f"{base}{route}",
+                    data=json.dumps(payload).encode("utf-8"),
+                    method="POST",
+                    headers={"Content-Type": "application/json", "Origin": base},
+                )
+                with self.assertRaises(urllib.error.HTTPError) as ctx:
+                    urllib.request.urlopen(req)
+                self.assertEqual(ctx.exception.code, expected_code)
+
+            # 1. Fast PNG tEXt prompt indexing appears in gallery items
+            gal = config.list_gallery_files(self.out_dir)
+            self.assertEqual(len(gal), 1)
+            self.assertIn("crimson valkyrie", gal[0]["prompt"])
+            self.assertFalse(gal[0]["favorite"])
+
+            # 2. Star as favorite -> blocks /api/delete-file with 409 -> unstar -> delete succeeds
+            fav_on = post_json("/api/toggle-favorite", {"path": str(keeper)})
+            self.assertTrue(fav_on["ok"])
+            self.assertTrue(fav_on["favorite"])
+            expect_post_err("/api/delete-file", {"path": str(keeper)}, 409)
+            self.assertTrue(keeper.is_file())
+
+            fav_off = post_json("/api/toggle-favorite", {"path": str(keeper)})
+            self.assertFalse(fav_off["favorite"])
+
+            # 3. Inpaint without source image -> 400
+            expect_post_err("/api/generate-image", {"prompt": "fix hand", "inpaint_mask_b64": dummy_mask_b64}, 400)
+
+            # 4. Upscale missing path -> 400; outside output_dir -> 403
+            expect_post_err("/api/upscale-image", {}, 400)
+            expect_post_err("/api/upscale-image", {"image_path": str(outside)}, 403)
+
+            # 5. Delete now succeeds after unstarring
+            del_res = post_json("/api/delete-file", {"path": str(keeper)})
+            self.assertTrue(del_res["ok"])
+            self.assertFalse(keeper.exists())
+        finally:
+            srv.shutdown()
+            srv.server_close()
+
 
 if __name__ == "__main__":
     unittest.main()
