@@ -1,0 +1,19 @@
+[project]
+name = "local-ai-studio"
+version = "0.2.1"
+description = "Free, Local & Uncensored AI Studio — 1-Click SDXL, ControlNet Pose/Depth, Img2Img Remix & Wan 2.2 Video Gen"
+readme = "README.md"
+license = { file = "LICENSE" }
+requires-python = ">=3.11"
+
+[tool.ruff]
+target-version = "py312"
+line-length = 140
+extend-exclude = ["engine"]
+
+[tool.ruff.lint]
+select = ["E9", "F63", "F7", "F82", "F401", "F841"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+norecursedirs = ["engine", ".git", ".venv", "venv"]

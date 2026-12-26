@@ -1,5 +1,5 @@
 {
-  "studio_version": "0.2.0",
+  "studio_version": "0.2.1",
   "comfyui": {
     "repo": "https://github.com/Comfy-Org/ComfyUI.git",
     "commit": "934c2c68a64adcc0e4b7dce23a1fb3f203704556",
@@ -37,6 +37,21 @@
           "skip_if_any_checkpoint": true,
           "license": "CreativeML Open RAIL++-M",
           "license_url": "https://huggingface.co/stabilityai/stable-diffusion-xl-base-1.0/blob/main/LICENSE.md"
+        }
+      ]
+    },
+    "image-illustrious": {
+      "title": "Illustrious-XL v0.1 Uncensored Anime/Illustration Checkpoint (~6.5 GB)",
+      "files": [
+        {
+          "repo": "OnomaAIResearch/Illustrious-xl-early-release-v0",
+          "revision": "dca0dac303e6dc4b0c31d8001bc685b89b5d0204",
+          "remote": "Illustrious-XL-v0.1.safetensors",
+          "local": "checkpoints/Illustrious-XL-v0.1.safetensors",
+          "size_bytes": 6938040760,
+          "sha256": "3e15ba00387db678ab4a099f75771c4f5ac67fda9e7100a01d263eaf30145aa9",
+          "license": "Fair AI Public License 1.0-SD",
+          "license_url": "https://freedevproject.org/faipl-1.0-sd/"
         }
       ]
     },

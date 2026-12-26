@@ -33,7 +33,7 @@ if /I "%~1"=="--cuda" (
     goto parse_args
 )
 if /I "%~1"=="--help" (
-    echo Usage: INSTALL_1CLICK.bat [--unattended] [--pack recommended^|light^|image-only^|video-14b^|video-5b^|skip] [--cuda auto^|cu130^|cu128^|cu126^|cu124^|cpu]
+    echo Usage: INSTALL_1CLICK.bat [--unattended] [--pack recommended^|recommended-illustrious^|light^|image-only^|image-illustrious^|video-14b^|video-5b^|skip] [--cuda auto^|cu130^|cu128^|cu126^|cu124^|cpu]
     exit /b 0
 )
 shift
@@ -124,21 +124,23 @@ if not "!PACK_ARG!"=="" (
 
 echo.
 echo [Step 2/3] Choose which model pack to download from HuggingFace:
-echo   [1] Recommended Full Pack (SDXL + ControlNet Pose/Depth + Wan 2.2 14B I2V) [~44 GB, 16GB+ VRAM]
-echo   [2] Video Upgrade Only (Wan 2.2 14B I2V + LightX2V 4-Step) [~35 GB, 16GB+ VRAM]
-echo   [3] Lightweight / 12GB VRAM Pack (SDXL + ControlNet + Wan 2.2 5B TI2V) [~26 GB]
-echo   [4] Image + ControlNet Only (No Video Models) [~9 GB]
-echo   [5] Skip downloads for now (I will bring my own checkpoints / LoRAs)
+echo   [1] Recommended Full Pack (SDXL Base + ControlNet Pose/Depth + Wan 2.2 14B I2V) [~44.7 GB, 16GB+ VRAM]
+echo   [2] Uncensored Anime Full Pack (Illustrious-XL + ControlNet + Wan 2.2 14B I2V) [~44.7 GB, 16GB+ VRAM]
+echo   [3] Video Upgrade Only (Wan 2.2 14B I2V + LightX2V 4-Step) [~35.4 GB, 16GB+ VRAM]
+echo   [4] Lightweight / 12GB VRAM Pack (SDXL Base + ControlNet + Wan 2.2 5B TI2V) [~26.1 GB]
+echo   [5] Image + ControlNet Only (No Video Models) [~9.2 GB]
+echo   [6] Skip downloads for now (I will bring my own checkpoints / LoRAs)
 echo.
 set "CHOICE="
-set /p "CHOICE=Enter choice [1-5] (default 1): "
+set /p "CHOICE=Enter choice [1-6] (default 1): "
 if "!CHOICE!"=="" set "CHOICE=1"
 
 if "!CHOICE!"=="1" "%VENV_PY%" scripts\download_models.py --pack recommended
-if "!CHOICE!"=="2" "%VENV_PY%" scripts\download_models.py --pack video-14b
-if "!CHOICE!"=="3" "%VENV_PY%" scripts\download_models.py --pack light
-if "!CHOICE!"=="4" "%VENV_PY%" scripts\download_models.py --pack image-only
-if "!CHOICE!"=="5" echo Skipping model download.
+if "!CHOICE!"=="2" "%VENV_PY%" scripts\download_models.py --pack recommended-illustrious
+if "!CHOICE!"=="3" "%VENV_PY%" scripts\download_models.py --pack video-14b
+if "!CHOICE!"=="4" "%VENV_PY%" scripts\download_models.py --pack light
+if "!CHOICE!"=="5" "%VENV_PY%" scripts\download_models.py --pack image-only
+if "!CHOICE!"=="6" echo Skipping model download.
 if errorlevel 1 (
     echo [ERROR] Model download interrupted or failed. Re-run INSTALL_1CLICK.bat to resume ^(already-verified files are skipped^).
     pause

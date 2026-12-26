@@ -299,6 +299,12 @@ class LocalGPUWorker:
         with self._lock:
             return [self._public_job(self.jobs[jid], now=now) for jid in self.job_order if jid in self.jobs]
 
+    def get_job(self, jid: str) -> Optional[Dict[str, Any]]:
+        now = time.time()
+        with self._lock:
+            job = self.jobs.get(jid)
+            return self._public_job(job, now=now) if job else None
+
     def _public_job(self, job: Dict[str, Any], now: Optional[float] = None) -> Dict[str, Any]:
         out = {k: v for k, v in job.items() if k not in ("spec", "started_ts")}
         if job.get("status") == "running" and job.get("started_ts", 0.0) > 0:
@@ -805,6 +811,7 @@ class LocalGPUWorker:
         pct_hi: float,
         seg_label: str,
     ) -> Tuple[Any, str]:
+        import numpy as np
         import torch
         import nodes
         from comfy_extras import nodes_wan
@@ -878,6 +885,7 @@ class LocalGPUWorker:
         pct_hi: float,
         seg_label: str,
     ) -> Tuple[Any, str]:
+        import numpy as np
         import torch
         import comfy.model_management as mm
         import nodes

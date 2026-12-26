@@ -1,6 +1,5 @@
 import hashlib
 import json
-import re
 import struct
 import sys
 import tempfile
@@ -115,6 +114,45 @@ class SupplyChainAndDiagnosticsTests(unittest.TestCase):
         report = diagnostics.format_doctor_report(diag)
         self.assertIn("Studio Doctor", report)
         self.assertNotIn(str(Path.home()), report)
+
+    def test_prune_packs_reclaims_managed_and_preserves_custom_models(self):
+        manifest = config.load_manifest()
+        self.assertIn("image-illustrious", manifest["packs"])
+        with tempfile.TemporaryDirectory() as td:
+            tp = Path(td)
+            models_dir = tp / "models"
+            hf_cache = tp / "hf_hub"
+            ckpt_dir = models_dir / "checkpoints"
+            ckpt_dir.mkdir(parents=True, exist_ok=True)
+
+            managed_sdxl = ckpt_dir / "sd_xl_base_1.0.safetensors"
+            custom_ckpt = ckpt_dir / "my_custom_anime_v3.safetensors"
+            managed_sdxl.write_bytes(b"managed-sdxl-weights")
+            custom_ckpt.write_bytes(b"user-custom-weights")
+
+            cache_repo_dir = hf_cache / "models--stabilityai--stable-diffusion-xl-base-1.0" / "blobs"
+            cache_repo_dir.mkdir(parents=True, exist_ok=True)
+            (cache_repo_dir / "blob_sha").write_bytes(b"cached-sdxl-blob")
+
+            # Dry run must not delete anything
+            dry_res = download_models.prune_packs(
+                ["image"], manifest, models_dir=models_dir, hf_cache_dir=hf_cache, dry_run=True
+            )
+            self.assertIn("checkpoints/sd_xl_base_1.0.safetensors", dry_res["removed_files"])
+            self.assertTrue(managed_sdxl.is_file())
+            self.assertTrue(cache_repo_dir.is_dir())
+            self.assertTrue(custom_ckpt.is_file())
+
+            # Real prune deletes managed weight + HF cache repo, but never touches user's custom checkpoint
+            real_res = download_models.prune_packs(
+                ["image"], manifest, models_dir=models_dir, hf_cache_dir=hf_cache, dry_run=False
+            )
+            self.assertIn("checkpoints/sd_xl_base_1.0.safetensors", real_res["removed_files"])
+            self.assertIn("stabilityai/stable-diffusion-xl-base-1.0", real_res["removed_caches"])
+            self.assertGreater(real_res["reclaimed_bytes"], 0)
+            self.assertFalse(managed_sdxl.exists())
+            self.assertFalse((hf_cache / "models--stabilityai--stable-diffusion-xl-base-1.0").exists())
+            self.assertTrue(custom_ckpt.is_file())
 
 
 if __name__ == "__main__":

@@ -27,8 +27,11 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Install lightweight test dependency (Pillow)
-        run: python -m pip install --upgrade pip "pillow>=10,<14"
+      - name: Install lightweight test & lint dependencies (Pillow, Ruff, Pytest)
+        run: python -m pip install --upgrade pip "pillow>=10,<14" "ruff>=0.6,<1" "pytest>=8,<10"
+
+      - name: Run Ruff linter
+        run: ruff check app scripts tests
 
       - name: Compile all Python modules
         run: python -m py_compile app/config.py app/prompt_parser.py app/diagnostics.py app/preprocessors.py app/worker.py app/server.py scripts/install_engine.py scripts/download_models.py scripts/doctor.py
@@ -37,8 +40,8 @@ jobs:
         if: runner.os == 'Linux'
         run: bash -n install.sh launch.sh
 
-      - name: Run automated unit & security test suite
-        run: python -m unittest discover -s tests -v
+      - name: Run automated unit & security test suite (pytest)
+        run: pytest tests -v
 
       - name: Verify doctor diagnostic CLI runs cleanly on headless host
         run: python scripts/doctor.py --redact --json --exit-zero

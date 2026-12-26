@@ -307,6 +307,20 @@ class StudioHandler(BaseHTTPRequestHandler):
             })
             return
 
+        if path == "/api/job":
+            from worker import get_worker
+
+            job_id = (qs.get("id", [""])[0] or "").strip()
+            if not job_id:
+                self._send_json({"ok": False, "error": "Missing `id` query parameter."}, 400)
+                return
+            job = get_worker().get_job(job_id)
+            if job is None:
+                self._send_json({"ok": False, "error": f"Job '{job_id}' not found."}, 404)
+                return
+            self._send_json({"ok": True, "job": job})
+            return
+
         if path == "/api/recipe":
             from worker import read_png_recipe
 

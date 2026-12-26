@@ -78,6 +78,10 @@ class SecurityAndAPITests(unittest.TestCase):
             # DNS rebinding Host rejection
             expect_err(urllib.request.Request(f"{base}/api/licenses", headers={"Host": "attacker.example"}), 403)
 
+            # Programmatic job status endpoint validation (/api/job)
+            expect_err(urllib.request.Request(f"{base}/api/job"), 400)
+            expect_err(urllib.request.Request(f"{base}/api/job?id=nonexistent_job_999"), 404)
+
             # Cross-site CSRF rejections
             expect_err(
                 urllib.request.Request(
@@ -159,6 +163,10 @@ class SecurityAndAPITests(unittest.TestCase):
             with self.assertRaises(urllib.error.HTTPError) as ctx:
                 urllib.request.urlopen(f"{base}/api/licenses")
             self.assertEqual(ctx.exception.code, 401)
+
+            with self.assertRaises(urllib.error.HTTPError) as ctx_job:
+                urllib.request.urlopen(f"{base}/api/job?id=test123")
+            self.assertEqual(ctx_job.exception.code, 401)
 
             # Bearer token -> 200
             r_bearer = urllib.request.urlopen(

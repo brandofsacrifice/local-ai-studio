@@ -2,6 +2,21 @@
 
 All notable changes to **Free, Local & Uncensored AI Studio** are documented in this file.
 
+## [0.2.1] - 2026-12-25
+
+### Models, Disk Reclamation & Agent HTTP API
+- Added pinned uncensored anime/illustration checkpoint pack **`--pack image-illustrious`** and full-stack preset **`--pack recommended-illustrious`** (`OnomaAIResearch/Illustrious-xl-early-release-v0` `Illustrious-XL-v0.1.safetensors`, pinned revision + SHA-256, Fair AI Public License 1.0-SD) to `engine-manifest.json`, `INSTALL_1CLICK.bat`, and `install.sh`.
+- Added **`scripts/download_models.py --prune <pack|all|hf-cache> [--dry-run]`** to remove managed model weights *and* their hardlinked Hugging Face cache blobs so disk space is genuinely reclaimed while preserving user-supplied custom checkpoints and LoRAs.
+- Added **`GET /api/job?id=<job_id>`** single-job status endpoint and documented the programmatic JSON HTTP workflow (`submit -> poll -> fetch -> cancel`) for AI coding agents and local automation scripts.
+
+### Documentation, CI & Quality
+- Expanded `README.md` with:
+  - Explicit two-layer explanation of what **uncensored** means (zero app/cloud filtering vs. checkpoint capability & RAIL/FAIPL license terms).
+  - Honest 4-way comparison table (**Local AI Studio vs. ComfyUI vs. Fooocus vs. SwarmUI**) including where raw ComfyUI wins.
+  - Up-front **What This Downloads & Disk Footprint** table (before install instructions) with laptop SSD headroom guidance and `--prune` usage.
+  - Single-table **Threat Model Summary**, **Known Limitations**, and **Project Status (`Active Early Release`)** badge.
+- Added `pyproject.toml` and upgraded GitHub Actions CI (`.github/workflows/ci.yml`) to run **`ruff check app scripts tests`** and **`pytest -v`** across Ubuntu and Windows alongside unit tests for `--prune` and `/api/job`.
+
 ## [0.2.0] - 2026-12-25
 
 ### Supply Chain & Reproducibility

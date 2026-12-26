@@ -24,7 +24,7 @@ while [[ $# -gt 0 ]]; do
       shift 2
       ;;
     --help|-h)
-      echo "Usage: ./install.sh [--unattended] [--pack recommended|light|image-only|video-14b|video-5b|skip] [--cuda auto|cu130|cu128|cu126|cu124|cpu]"
+      echo "Usage: ./install.sh [--unattended] [--pack recommended|recommended-illustrious|light|image-only|image-illustrious|video-14b|video-5b|skip] [--cuda auto|cu130|cu128|cu126|cu124|cpu]"
       exit 0
       ;;
     *)
@@ -64,20 +64,22 @@ fi
 if [[ -z "$PACK_ARG" && "$UNATTENDED" -eq 0 ]]; then
   echo
   echo "[Step 2/3] Choose which model pack to download from HuggingFace:"
-  echo "  [1] Recommended Full Pack (SDXL + ControlNet Pose/Depth + Wan 2.2 14B I2V) [~44 GB, 16GB+ VRAM]"
-  echo "  [2] Video Upgrade Only (Wan 2.2 14B I2V + LightX2V 4-Step) [~35 GB, 16GB+ VRAM]"
-  echo "  [3] Lightweight / 12GB VRAM Pack (SDXL + ControlNet + Wan 2.2 5B TI2V) [~26 GB]"
-  echo "  [4] Image + ControlNet Only (No Video Models) [~9 GB]"
-  echo "  [5] Skip downloads for now (bring your own checkpoints / LoRAs)"
+  echo "  [1] Recommended Full Pack (SDXL Base + ControlNet Pose/Depth + Wan 2.2 14B I2V) [~44.7 GB, 16GB+ VRAM]"
+  echo "  [2] Uncensored Anime Full Pack (Illustrious-XL + ControlNet + Wan 2.2 14B I2V) [~44.7 GB, 16GB+ VRAM]"
+  echo "  [3] Video Upgrade Only (Wan 2.2 14B I2V + LightX2V 4-Step) [~35.4 GB, 16GB+ VRAM]"
+  echo "  [4] Lightweight / 12GB VRAM Pack (SDXL Base + ControlNet + Wan 2.2 5B TI2V) [~26.1 GB]"
+  echo "  [5] Image + ControlNet Only (No Video Models) [~9.2 GB]"
+  echo "  [6] Skip downloads for now (bring your own checkpoints / LoRAs)"
   echo
-  read -r -p "Enter choice [1-5] (default 1): " CHOICE
+  read -r -p "Enter choice [1-6] (default 1): " CHOICE
   CHOICE="${CHOICE:-1}"
   case "$CHOICE" in
     1) PACK_ARG="recommended" ;;
-    2) PACK_ARG="video-14b" ;;
-    3) PACK_ARG="light" ;;
-    4) PACK_ARG="image-only" ;;
-    5) PACK_ARG="skip" ;;
+    2) PACK_ARG="recommended-illustrious" ;;
+    3) PACK_ARG="video-14b" ;;
+    4) PACK_ARG="light" ;;
+    5) PACK_ARG="image-only" ;;
+    6) PACK_ARG="skip" ;;
     *) PACK_ARG="recommended" ;;
   esac
 fi

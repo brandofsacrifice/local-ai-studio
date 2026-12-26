@@ -1,9 +1,11 @@
 """
-Reproducible & Auditable Model Pack Downloader for Free, Local & Uncensored AI Studio.
+Reproducible & Auditable Model Pack Downloader & Disk Pruner for Free, Local & Uncensored AI Studio.
 - Reads exact pinned Hugging Face commit `revision` SHAs, `size_bytes`, `sha256` digests, and licenses from `engine-manifest.json`
 - Verifies exact byte length + `.safetensors` binary tensor-offset headers in <1ms on quick checks
 - Verifies full cryptographic SHA-256 digests on every download and whenever `--verify --checksum` is run
 - Hardlinks cached HF blobs when on the same volume (saving up to ~44 GB of duplicate SSD usage)
+- Supports `--prune <pack|all|hf-cache>` to cleanly delete managed pack weights AND their hardlinked Hugging Face cache blobs
+  (while never deleting user-added custom checkpoints or custom LoRAs)
 """
 import argparse
 import hashlib
@@ -13,7 +15,7 @@ import shutil
 import struct
 import sys
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Set, Tuple
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 MANIFEST_PATH = REPO_ROOT / "engine-manifest.json"
@@ -25,6 +27,16 @@ HASH_CHUNK_BYTES = 8 * 1024 * 1024
 
 def load_manifest() -> Dict[str, Any]:
     return json.loads(MANIFEST_PATH.read_text(encoding="utf-8"))
+
+
+def default_hf_hub_cache() -> Path:
+    env_hub = os.environ.get("HF_HUB_CACHE")
+    if env_hub:
+        return Path(env_hub)
+    env_home = os.environ.get("HF_HOME")
+    if env_home:
+        return Path(env_home) / "hub"
+    return Path.home() / ".cache" / "huggingface" / "hub"
 
 
 def compute_sha256(path: Path) -> str:
@@ -99,8 +111,8 @@ def is_valid_model_file(
     return True, "valid size & header"
 
 
-def _has_any_valid_checkpoint() -> List[str]:
-    ckpt_dir = MODELS_DIR / "checkpoints"
+def _has_any_valid_checkpoint(models_dir: Path = MODELS_DIR) -> List[str]:
+    ckpt_dir = models_dir / "checkpoints"
     if not ckpt_dir.is_dir():
         return []
     valid: List[str] = []
@@ -131,6 +143,125 @@ def _place_from_cache_atomic(cached_path: Path, dst: Path) -> str:
             tmp_dst.unlink()
         raise
     return method
+
+
+def _dir_bytes(path: Path) -> int:
+    total = 0
+    if not path.exists():
+        return 0
+    for p in path.rglob("*"):
+        if p.is_file() and not p.is_symlink():
+            try:
+                total += p.stat().st_size
+            except OSError:
+                pass
+    return total
+
+
+def prune_packs(
+    targets: List[str],
+    manifest: Dict[str, Any],
+    models_dir: Path = MODELS_DIR,
+    hf_cache_dir: Optional[Path] = None,
+    dry_run: bool = False,
+) -> Dict[str, Any]:
+    """
+    Remove manifest-managed model pack files and their corresponding Hugging Face cache directories
+    so hardlinked blobs actually free disk space. Never touches user-supplied custom checkpoints or LoRAs.
+    """
+    hub_dir = hf_cache_dir if hf_cache_dir is not None else default_hf_hub_cache()
+    packs = manifest.get("packs", {})
+    tf_models = manifest.get("transformers_models", {})
+
+    prune_all = "all" in targets
+    prune_cache_only = targets == ["hf-cache"]
+    selected_packs: Set[str] = set(packs.keys()) if prune_all else {t for t in targets if t in packs}
+
+    # Determine files still needed by packs NOT being pruned (e.g. shared UMT5 between video-5b and video-14b)
+    kept_locals: Set[str] = set()
+    kept_repos: Set[str] = set()
+    if not prune_all and not prune_cache_only:
+        for pid, pinfo in packs.items():
+            if pid in selected_packs:
+                continue
+            for f in pinfo.get("files", []):
+                dst = models_dir / f["local"]
+                if dst.is_file():
+                    kept_locals.add(f["local"])
+                    kept_repos.add(f["repo"])
+            tf_ref = pinfo.get("transformers_ref")
+            if tf_ref and tf_ref in tf_models:
+                kept_repos.add(tf_models[tf_ref]["repo"])
+
+    removed_files: List[str] = []
+    removed_caches: List[str] = []
+    reclaimed_est_bytes = 0
+    seen_inodes: Set[Tuple[int, int]] = set()
+
+    def _account_file(fp: Path) -> None:
+        nonlocal reclaimed_est_bytes
+        try:
+            st = fp.stat()
+            key = (int(st.st_dev), int(st.st_ino))
+            if st.st_ino == 0 or key not in seen_inodes:
+                if st.st_ino != 0:
+                    seen_inodes.add(key)
+                reclaimed_est_bytes += int(st.st_size)
+        except OSError:
+            pass
+
+    target_repos: Set[str] = set()
+    for pid in sorted(selected_packs):
+        pinfo = packs[pid]
+        for f in pinfo.get("files", []):
+            loc = f["local"]
+            target_repos.add(f["repo"])
+            if loc in kept_locals:
+                print(f"  [KEEP] {loc} (still used by another installed pack)", flush=True)
+                continue
+            dst = models_dir / loc
+            if dst.is_file():
+                _account_file(dst)
+                removed_files.append(loc)
+                if dry_run:
+                    print(f"  [DRY-RUN] Would remove {dst}", flush=True)
+                else:
+                    dst.unlink()
+                    print(f"  [REMOVED] {dst}", flush=True)
+        tf_ref = pinfo.get("transformers_ref")
+        if tf_ref and tf_ref in tf_models:
+            target_repos.add(tf_models[tf_ref]["repo"])
+
+    if "hf-cache" in targets or prune_all:
+        for pinfo in packs.values():
+            for f in pinfo.get("files", []):
+                target_repos.add(f["repo"])
+        for tf_cfg in tf_models.values():
+            target_repos.add(tf_cfg["repo"])
+
+    for repo_id in sorted(target_repos):
+        if repo_id in kept_repos and "hf-cache" not in targets and not prune_all:
+            continue
+        cdir = hub_dir / ("models--" + repo_id.replace("/", "--"))
+        if cdir.is_dir():
+            for p in cdir.rglob("*"):
+                if p.is_file() and not p.is_symlink():
+                    _account_file(p)
+            removed_caches.append(repo_id)
+            if dry_run:
+                print(f"  [DRY-RUN] Would prune HF cache {cdir}", flush=True)
+            else:
+                shutil.rmtree(cdir)
+                print(f"  [PRUNED CACHE] {cdir}", flush=True)
+
+    gb = reclaimed_est_bytes / (1024**3)
+    verb = "Would reclaim" if dry_run else "Reclaimed"
+    print(f"\n[PRUNE] {verb} ~{gb:.2f} GB ({len(removed_files)} model file(s), {len(removed_caches)} HF cache repo(s)).", flush=True)
+    return {
+        "removed_files": removed_files,
+        "removed_caches": removed_caches,
+        "reclaimed_bytes": reclaimed_est_bytes,
+    }
 
 
 def print_status(verify_only: bool = False, check_sha256: bool = False) -> bool:
@@ -256,18 +387,29 @@ def install_pack(pack_id: str, manifest: Dict[str, Any], force: bool = False) ->
 def main() -> None:
     manifest = load_manifest()
     pack_keys = list(manifest["packs"].keys())
-    parser = argparse.ArgumentParser(description="Download & verify pinned model packs for Local AI Studio.")
+    parser = argparse.ArgumentParser(description="Download, verify, or prune pinned model packs for Local AI Studio.")
     parser.add_argument("--list", action="store_true", help="Show installed vs missing model packs.")
     parser.add_argument("--verify", action="store_true", help="Verify installed model files against engine-manifest.json.")
     parser.add_argument("--checksum", action="store_true", help="Also compute full SHA-256 digests on installed files during --verify.")
     parser.add_argument(
         "--pack",
         action="append",
-        choices=pack_keys + ["all", "recommended", "light", "image-only"],
+        choices=pack_keys + ["all", "recommended", "recommended-illustrious", "light", "image-only"],
         help="Model pack to download (repeatable).",
     )
+    parser.add_argument(
+        "--prune",
+        action="append",
+        choices=pack_keys + ["all", "hf-cache"],
+        help="Remove managed pack files and their Hugging Face cache blobs to reclaim disk space (never deletes custom user models).",
+    )
+    parser.add_argument("--dry-run", action="store_true", help="Show what --prune would remove without deleting files.")
     parser.add_argument("--force", action="store_true", help="Re-download even if valid files already exist.")
     args = parser.parse_args()
+
+    if args.prune:
+        prune_packs(args.prune, manifest, dry_run=args.dry_run)
+        return
 
     if not COMFY_DIR.is_dir():
         raise FileNotFoundError(f"ComfyUI engine not found at {COMFY_DIR}. Run scripts/install_engine.py first.")
@@ -287,6 +429,8 @@ def main() -> None:
             chosen.extend(["image", "controlnet", "video-5b", "video-14b"])
         elif p == "recommended":
             chosen.extend(["image", "controlnet", "video-14b"])
+        elif p == "recommended-illustrious":
+            chosen.extend(["image-illustrious", "controlnet", "video-14b"])
         elif p == "light":
             chosen.extend(["image", "controlnet", "video-5b"])
         elif p == "image-only":

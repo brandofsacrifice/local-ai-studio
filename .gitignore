@@ -14,8 +14,10 @@ app/settings.json
 outputs/
 LocalAIStudio/
 
-# Python bytecode & OS caches
+# Python bytecode, linter/test & OS caches
 __pycache__/
 *.py[cod]
+.pytest_cache/
+.ruff_cache/
 .DS_Store
 Thumbs.db
