@@ -290,13 +290,17 @@ class StudioHandler(BaseHTTPRequestHandler):
                 pass
             return
 
-        if path in ("/static/app.css", "/static/app.js"):
-            asset = STATIC_DIR / Path(path).name
-            if not asset.is_file():
+        if path.startswith("/static/"):
+            rel_name = path[len("/static/"):]
+            if not rel_name or "/" in rel_name or "\\" in rel_name or rel_name.startswith("."):
+                self._send_json({"error": "Static asset not found"}, 404)
+                return
+            asset = (STATIC_DIR / rel_name).resolve()
+            if asset.parent != STATIC_DIR.resolve() or asset.suffix.lower() not in {".css", ".js"} or not asset.is_file():
                 self._send_json({"error": "Static asset not found"}, 404)
                 return
             raw = asset.read_bytes()
-            ctype = "text/css; charset=utf-8" if asset.suffix == ".css" else "application/javascript; charset=utf-8"
+            ctype = "text/css; charset=utf-8" if asset.suffix.lower() == ".css" else "application/javascript; charset=utf-8"
             try:
                 self.send_response(HTTPStatus.OK)
                 self.send_header("Content-Type", ctype)
@@ -936,11 +940,10 @@ def run_self_test() -> int:
         csp = r_home.headers.get("Content-Security-Policy", "")
         assert r_home.status == 200 and "unsafe-inline" not in csp, f"Weak CSP: {csp}"
         html = r_home.read().decode("utf-8")
-        assert "/static/app.css" in html and "/static/app.js" in html
-
-        r_css = urllib.request.urlopen(f"{base}/static/app.css")
-        r_js = urllib.request.urlopen(f"{base}/static/app.js")
-        assert r_css.status == 200 and r_js.status == 200
+        for asset_url in ("/static/app.css", "/static/state.js", "/static/inpaint.js", "/static/gallery.js", "/static/app.js"):
+            assert asset_url in html, f"Missing {asset_url} in index.html"
+            r_asset = urllib.request.urlopen(f"{base}{asset_url}")
+            assert r_asset.status == 200, f"Static asset {asset_url} returned {r_asset.status}"
 
         r_rec = urllib.request.urlopen(f"{base}/api/recipe?path=" + urllib.parse.quote(str(visible_probe)))
         d_rec = json.loads(r_rec.read().decode("utf-8"))

@@ -45,14 +45,26 @@ class SecurityAndAPITests(unittest.TestCase):
 
     def test_no_inline_handlers_or_styles_for_strict_csp(self):
         html = (REPO_ROOT / "app" / "index.html").read_text(encoding="utf-8")
-        js = (REPO_ROOT / "app" / "static" / "app.js").read_text(encoding="utf-8")
+        static_dir = REPO_ROOT / "app" / "static"
+        js_files = sorted(static_dir.glob("*.js"))
+        self.assertGreaterEqual(len(js_files), 4, "Expected modular static JS files (state, inpaint, gallery, app)")
 
         self.assertNotIn("<style", html.lower())
+        self.assertNotIn("~4s/img", html)
         self.assertIsNone(re.search(r"<script(?![^>]*\bsrc=)", html, re.IGNORECASE))
         self.assertIsNone(re.search(r"""\bon[a-z]+\s*=\s*["']""", html, re.IGNORECASE), "Inline event attribute in index.html")
         self.assertIsNone(re.search(r"""\bstyle\s*=\s*["']""", html, re.IGNORECASE), "Inline style attribute in index.html")
-        self.assertIsNone(re.search(r"""\bon[a-z]+\s*=\s*["']""", js, re.IGNORECASE), "Inline event attribute in app.js template")
-        self.assertIsNone(re.search(r"""\bstyle\s*=\s*["']""", js, re.IGNORECASE), "Inline style attribute in app.js template")
+        for js_path in js_files:
+            js = js_path.read_text(encoding="utf-8")
+            self.assertNotIn("p.count * 4", js, f"Hardcoded 4s speed estimate remained in {js_path.name}")
+            self.assertIsNone(
+                re.search(r"""\bon[a-z]+\s*=\s*["']""", js, re.IGNORECASE),
+                f"Inline event attribute in {js_path.name} template",
+            )
+            self.assertIsNone(
+                re.search(r"""\bstyle\s*=\s*["']""", js, re.IGNORECASE),
+                f"Inline style attribute in {js_path.name} template",
+            )
 
     def test_csp_host_csrf_and_confinement_guards(self):
         srv, base = self._start_server(api_token=None)
@@ -66,14 +78,17 @@ class SecurityAndAPITests(unittest.TestCase):
             self.assertNotIn("unsafe-inline", csp)
             self.assertNotIn("unsafe-eval", csp)
 
-            # Static assets
-            self.assertEqual(urllib.request.urlopen(f"{base}/static/app.css").status, 200)
-            self.assertEqual(urllib.request.urlopen(f"{base}/static/app.js").status, 200)
+            # Static assets + path traversal rejection
+            for asset_name in ("app.css", "state.js", "inpaint.js", "gallery.js", "app.js"):
+                self.assertEqual(urllib.request.urlopen(f"{base}/static/{asset_name}").status, 200)
 
             def expect_err(req, code):
                 with self.assertRaises(urllib.error.HTTPError) as ctx:
                     urllib.request.urlopen(req)
                 self.assertEqual(ctx.exception.code, code)
+
+            expect_err(urllib.request.Request(f"{base}/static/.hidden.js"), 404)
+            expect_err(urllib.request.Request(f"{base}/static/sub/evil.js"), 404)
 
             # DNS rebinding Host rejection
             expect_err(urllib.request.Request(f"{base}/api/licenses", headers={"Host": "attacker.example"}), 403)

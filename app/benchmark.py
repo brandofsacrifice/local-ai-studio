@@ -330,7 +330,7 @@ def run_benchmark(stages_csv: str = "all", include_model_names: bool = False) ->
                 active_ckpt = ckpts[0]
                 ckpt_label = describe_checkpoint_publicly(active_ckpt, include_names=include_model_names)
                 print(f"[Benchmark 1/4] SDXL Image Gen (864x1152, 24 steps, cold + warm) [{ckpt_label}]...", flush=True)
-                worker._unload_all()
+                worker.unload_all()
                 if has_cuda:
                     torch.cuda.reset_peak_memory_stats(0)
 
@@ -532,7 +532,7 @@ def run_benchmark(stages_csv: str = "all", include_model_names: bool = False) ->
                     }
                     print(f"  -> Done: {m_v14['wall_sec']:.2f}s | Peak VRAM: {m_v14['peak_alloc_vram_gb']:.2f} GB", flush=True)
 
-        worker._unload_all()
+        worker.unload_all()
 
     total_sec = round(time.perf_counter() - t_suite_start, 2)
     _, final_os_peak_ram = get_process_memory_gb()

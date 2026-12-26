@@ -220,19 +220,20 @@ graphless/
 ├── INSTALL_1CLICK.bat / LAUNCH_STUDIO.bat   # Windows 1-click installer & launcher
 ├── install.sh / launch.sh                   # Linux / WSL2 / macOS installer & launcher
 ├── engine-manifest.json                     # Pinned ComfyUI commit + model revisions, sizes, SHA-256s & licenses
-├── requirements-lock.txt / pyproject.toml   # Locked Python packages + Ruff & Pytest config
-├── BENCHMARKS.md                            # Verified GPU/VRAM/RAM benchmarks & contribution guide
+├── requirements.in / requirements-lock.txt  # SHA-256 hashed cross-platform Python lockfile (--require-hashes)
+├── pyproject.toml / BENCHMARKS.md           # Ruff & Pytest config + verified GPU/VRAM/RAM benchmarks
 ├── SECURITY.md / CONTRIBUTING.md            # Threat model, module guide & test instructions
 ├── CHANGELOG.md / LICENSE                   # Release history & GNU GPL-3.0
 ├── app/
 │   ├── server.py                            # HTTP server, strict CSP, auth, /api/job, --self-test & --benchmark
-│   ├── benchmark.py                         # Reproducible sanitized GPU/VRAM/RAM benchmark harness
-│   ├── config.py                            # Manifest/settings, external model library resolver & runtime licenses
-│   ├── prompt_parser.py                     # Natural-language parser + literal Raw mode
-│   ├── diagnostics.py                       # Doctor checks & actionable error translator
-│   ├── worker.py                            # Single-GPU SDXL / ControlNet / Remix / Wan 2.2 queue worker
+│   ├── worker.py                            # Single-GPU queue coordinator, cancellation & VRAM model cache
+│   ├── pipelines_image.py                   # SDXL / Illustrious, ControlNet, Remix, Brush Inpaint & 2x Upscale
+│   ├── pipelines_video.py                   # Wan 2.2 14B/5B stage-offload, split-LoRA pairing, chaining & Extend
+│   ├── media_io.py                          # Safe Pillow/PyAV image & mask I/O, PNG recipes & atomic writers
 │   ├── preprocessors.py                     # Offline CPU DWPose ONNX, Depth-Anything-V2 & Canny
-│   └── index.html + static/                 # Zero-inline-script HTML, app.css & app.js
+│   ├── config.py / prompt_parser.py         # Manifest/settings, privileged dir auth, licenses & prompt parser
+│   ├── diagnostics.py / benchmark.py        # Doctor checks, error translator & sanitized benchmark harness
+│   └── index.html + static/                 # Zero-build strict-CSP UI (app.css, state.js, inpaint.js, gallery.js, app.js)
 ├── docs/                                    # UI screenshot, 4-stage workflow strip & Wan 2.2 demo GIF
 ├── scripts/                                 # install_engine.py, download_models.py (--recommend / --prune), doctor.py
 └── tests/                                   # Automated unit, queue, supply-chain & security test suite
