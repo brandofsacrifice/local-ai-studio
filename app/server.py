@@ -34,6 +34,7 @@ sys.path.insert(0, str(STUDIO_DIR))
 from config import (  # noqa: E402
     ASPECT_MAP,
     COMFY_DIR,
+    DirectoryAuthorizationError,
     HTML_CSP,
     MAX_JSON_BODY_BYTES,
     PNG_RECIPE_KEY,
@@ -54,6 +55,7 @@ from config import (  # noqa: E402
     resolve_output_media_path,
     safe_float,
     safe_int,
+    set_allow_external_pickle_models,
     set_extra_model_dir,
     set_output_dir,
     snap_wan_frames,
@@ -83,9 +85,16 @@ class PayloadError(Exception):
 
 
 class StudioHTTPServer(ThreadingHTTPServer):
-    def __init__(self, server_address, RequestHandlerClass, api_token: Optional[str] = None):
+    def __init__(
+        self,
+        server_address,
+        RequestHandlerClass,
+        api_token: Optional[str] = None,
+        allow_arbitrary_dirs: bool = False,
+    ):
         super().__init__(server_address, RequestHandlerClass)
         self.api_token: Optional[str] = api_token
+        self.allow_arbitrary_dirs: bool = bool(allow_arbitrary_dirs)
 
 
 class StudioHandler(BaseHTTPRequestHandler):
@@ -94,6 +103,15 @@ class StudioHandler(BaseHTTPRequestHandler):
 
     def _expected_token(self) -> Optional[str]:
         return getattr(self.server, "api_token", None)
+
+    def _can_authorize_dirs(self) -> bool:
+        """
+        Arbitrary new directory paths submitted over HTTP are only permitted when the caller
+        has authenticated via --require-auth / STUDIO_API_TOKEN or the host explicitly opted
+        into --allow-arbitrary-dirs. Otherwise new roots must be granted via the native OS folder dialog
+        or CLI startup flags.
+        """
+        return bool(self._expected_token()) or bool(getattr(self.server, "allow_arbitrary_dirs", False))
 
     def _send_security_headers(self, is_html: bool = False) -> None:
         self.send_header("X-Content-Type-Options", "nosniff")
@@ -438,8 +456,10 @@ class StudioHandler(BaseHTTPRequestHandler):
                 self._send_json({"ok": False, "error": "Folder path cannot be empty."}, 400)
                 return
             try:
-                chosen = set_output_dir(raw_dir)
+                chosen = set_output_dir(raw_dir, grant_authorization=self._can_authorize_dirs())
                 self._send_json({"ok": True, "output_dir": str(chosen), "gallery": list_gallery_files(chosen)})
+            except DirectoryAuthorizationError as exc:
+                self._send_json({"ok": False, "error": str(exc)}, 403)
             except Exception as exc:
                 self._send_json({"ok": False, "error": str(exc)}, 400)
             return
@@ -448,7 +468,7 @@ class StudioHandler(BaseHTTPRequestHandler):
             try:
                 chosen = pick_folder_dialog(str(get_output_dir()))
                 if chosen:
-                    p = set_output_dir(chosen)
+                    p = set_output_dir(chosen, grant_authorization=True)
                     self._send_json({"ok": True, "output_dir": str(p), "gallery": list_gallery_files(p)})
                 else:
                     self._send_json({"ok": True, "cancelled": True, "output_dir": str(get_output_dir())})
@@ -459,13 +479,15 @@ class StudioHandler(BaseHTTPRequestHandler):
         if path == "/api/set-extra-models":
             raw_extra = str(body.get("extra_model_dir", "") or "").strip()
             try:
-                saved = set_extra_model_dir(raw_extra)
+                saved = set_extra_model_dir(raw_extra, grant_authorization=self._can_authorize_dirs())
                 self._send_json({
                     "ok": True,
                     "extra_model_dir": saved,
                     "checkpoints": list_checkpoints(),
                     "loras": list_user_loras(),
                 })
+            except DirectoryAuthorizationError as exc:
+                self._send_json({"ok": False, "error": str(exc)}, 403)
             except Exception as exc:
                 self._send_json({"ok": False, "error": str(exc)}, 400)
             return
@@ -475,7 +497,7 @@ class StudioHandler(BaseHTTPRequestHandler):
                 start_dir = get_extra_model_dir() or str(Path.home())
                 chosen = pick_folder_dialog(start_dir)
                 if chosen:
-                    saved = set_extra_model_dir(chosen)
+                    saved = set_extra_model_dir(chosen, grant_authorization=True)
                     self._send_json({
                         "ok": True,
                         "extra_model_dir": saved,
@@ -593,7 +615,14 @@ class StudioHandler(BaseHTTPRequestHandler):
             prev_out_dir = get_output_dir().resolve()
             req_out_dir = str(body.get("output_dir", "") or "").strip()
             try:
-                target_out_dir = set_output_dir(req_out_dir) if req_out_dir else prev_out_dir
+                target_out_dir = (
+                    set_output_dir(req_out_dir, grant_authorization=self._can_authorize_dirs())
+                    if req_out_dir
+                    else prev_out_dir
+                )
+            except DirectoryAuthorizationError as exc:
+                self._send_json({"ok": False, "error": str(exc)}, 403)
+                return
             except Exception as exc:
                 self._send_json({"ok": False, "error": f"Invalid Output Folder: {exc}"}, 400)
                 return
@@ -712,7 +741,14 @@ class StudioHandler(BaseHTTPRequestHandler):
             prev_out_dir = get_output_dir().resolve()
             req_out_dir = str(body.get("output_dir", "") or "").strip()
             try:
-                target_out_dir = set_output_dir(req_out_dir) if req_out_dir else prev_out_dir
+                target_out_dir = (
+                    set_output_dir(req_out_dir, grant_authorization=self._can_authorize_dirs())
+                    if req_out_dir
+                    else prev_out_dir
+                )
+            except DirectoryAuthorizationError as exc:
+                self._send_json({"ok": False, "error": str(exc)}, 403)
+                return
             except Exception as exc:
                 self._send_json({"ok": False, "error": f"Invalid Output Folder: {exc}"}, 400)
                 return
@@ -784,7 +820,14 @@ class StudioHandler(BaseHTTPRequestHandler):
             prev_out_dir = get_output_dir().resolve()
             req_out_dir = str(body.get("output_dir", "") or "").strip()
             try:
-                target_out_dir = set_output_dir(req_out_dir) if req_out_dir else prev_out_dir
+                target_out_dir = (
+                    set_output_dir(req_out_dir, grant_authorization=self._can_authorize_dirs())
+                    if req_out_dir
+                    else prev_out_dir
+                )
+            except DirectoryAuthorizationError as exc:
+                self._send_json({"ok": False, "error": str(exc)}, 403)
+                return
             except Exception as exc:
                 self._send_json({"ok": False, "error": f"Invalid Output Folder: {exc}"}, 400)
                 return
@@ -1034,10 +1077,26 @@ def main() -> None:
         help="Require token authentication on all /api/* routes (uses STUDIO_API_TOKEN or generates a random session token).",
     )
     parser.add_argument(
+        "--output-dir",
+        type=str,
+        default="",
+        help="Authorize and set the active Output Folder on startup.",
+    )
+    parser.add_argument(
         "--extra-models-dir",
         type=str,
         default="",
         help="Optional path to an existing ComfyUI/Forge installation or external checkpoints/LoRAs folder.",
+    )
+    parser.add_argument(
+        "--allow-arbitrary-dirs",
+        action="store_true",
+        help="Allow unauthenticated localhost HTTP calls to authorize new Output/Model directories without the OS dialog.",
+    )
+    parser.add_argument(
+        "--allow-pickle-models",
+        action="store_true",
+        help="Allow legacy .ckpt pickle checkpoints from external model folders (.safetensors-only by default).",
     )
     parser.add_argument("--doctor", action="store_true", help="Run environment & model diagnostics report and exit.")
     parser.add_argument("--self-test", action="store_true", help="Run health, model-integrity, and HTTP security self-test and exit.")
@@ -1071,9 +1130,19 @@ def main() -> None:
     )
     args = parser.parse_args()
 
+    if args.allow_pickle_models:
+        set_allow_external_pickle_models(True)
+
+    if args.output_dir:
+        try:
+            out_linked = set_output_dir(args.output_dir, grant_authorization=True)
+            print(f"[Graphless] Authorized Output Folder: {out_linked}", flush=True)
+        except Exception as exc:
+            print(f"[Graphless] WARN: Could not set --output-dir ({exc})", flush=True)
+
     if args.extra_models_dir:
         try:
-            linked = set_extra_model_dir(args.extra_models_dir)
+            linked = set_extra_model_dir(args.extra_models_dir, grant_authorization=True)
             print(f"[Graphless] Linked external model library: {linked}", flush=True)
         except Exception as exc:
             print(f"[Graphless] WARN: Could not link --extra-models-dir ({exc})", flush=True)
@@ -1123,7 +1192,12 @@ def main() -> None:
     launch_url = f"{base_url}/?token={urllib.parse.quote(api_token)}" if api_token else base_url
 
     try:
-        server = StudioHTTPServer((host, port), StudioHandler, api_token=api_token)
+        server = StudioHTTPServer(
+            (host, port),
+            StudioHandler,
+            api_token=api_token,
+            allow_arbitrary_dirs=args.allow_arbitrary_dirs,
+        )
     except OSError as exc:
         in_use = exc.errno == errno.EADDRINUSE or getattr(exc, "winerror", None) == 10048
         if in_use and _is_studio_already_running(host, port):

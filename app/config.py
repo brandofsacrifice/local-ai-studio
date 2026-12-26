@@ -104,6 +104,24 @@ ASPECT_MAP: Dict[str, Tuple[int, int]] = {
 }
 
 FORBIDDEN_DIR_PARTS = {".git", ".ssh", ".gnupg", ".aws", ".kube"}
+ALLOW_EXTERNAL_PICKLE_MODELS = os.environ.get("GRAPHLESS_ALLOW_PICKLE_MODELS", "").strip().lower() in {"1", "true", "yes"}
+
+
+class DirectoryAuthorizationError(PermissionError):
+    """Raised when an unauthenticated HTTP caller attempts to pivot storage or model paths outside authorized roots."""
+
+
+def set_allow_external_pickle_models(flag: bool) -> None:
+    global ALLOW_EXTERNAL_PICKLE_MODELS
+    ALLOW_EXTERNAL_PICKLE_MODELS = bool(flag)
+
+
+def _external_ckpt_exts() -> Set[str]:
+    return {".safetensors", ".ckpt"} if ALLOW_EXTERNAL_PICKLE_MODELS else {".safetensors"}
+
+
+def _external_upscale_exts() -> Set[str]:
+    return {".safetensors", ".pth", ".pt"} if ALLOW_EXTERNAL_PICKLE_MODELS else {".safetensors"}
 
 
 def load_manifest() -> Dict[str, Any]:
@@ -254,10 +272,11 @@ def resolve_extra_model_subdirs(raw_dir: str) -> Dict[str, List[Path]]:
         if uc.is_dir() and uc not in out["upscale_models"]:
             out["upscale_models"].append(uc)
 
-    # Fallback: user pointed directly at a flat folder containing .safetensors / .ckpt checkpoints
+    # Fallback: user pointed directly at a flat folder containing .safetensors (or .ckpt when opted in) checkpoints
     if not out["checkpoints"] and not out["loras"] and not out["upscale_models"]:
+        allowed_exts = _external_ckpt_exts()
         has_weights = any(
-            f.is_file() and not f.name.startswith(".") and f.suffix.lower() in {".safetensors", ".ckpt"}
+            f.is_file() and not f.name.startswith(".") and f.suffix.lower() in allowed_exts
             for f in base.iterdir()
         )
         if has_weights:
@@ -265,37 +284,99 @@ def resolve_extra_model_subdirs(raw_dir: str) -> Dict[str, List[Path]]:
     return out
 
 
+def _builtin_authorized_output_roots() -> List[Path]:
+    roots = [
+        DEFAULT_OUTPUT_DIR,
+        FALLBACK_OUTPUT_DIR,
+        LOCAL_FALLBACK_DIR,
+        Path.home() / "Pictures" / "LocalAIStudio",
+        Path.home() / "LocalAIStudio",
+    ]
+    resolved: List[Path] = []
+    for r in roots:
+        try:
+            rp = r.expanduser().resolve()
+            if rp not in resolved:
+                resolved.append(rp)
+        except Exception:
+            pass
+    return resolved
+
+
 def load_settings() -> Dict[str, Any]:
     sp = settings_path()
     extra_env = os.environ.get("STUDIO_EXTRA_MODELS_DIR", "").strip()
     extra_dir = ""
+    auth_out: List[str] = []
+    auth_extra: List[str] = []
     if extra_env:
         try:
             extra_dir = str(validate_safe_external_models_dir(Path(extra_env)))
+            auth_extra.append(extra_dir)
         except Exception:
             extra_dir = ""
     if sp.exists():
         try:
             data = json.loads(sp.read_text(encoding="utf-8-sig"))
             if isinstance(data, dict):
+                for raw_ao in data.get("authorized_output_dirs", []) if isinstance(data.get("authorized_output_dirs"), list) else []:
+                    try:
+                        p_ao = str(validate_safe_output_dir(Path(str(raw_ao))))
+                        if p_ao not in auth_out:
+                            auth_out.append(p_ao)
+                    except Exception:
+                        pass
+                for raw_ae in data.get("authorized_extra_model_dirs", []) if isinstance(data.get("authorized_extra_model_dirs"), list) else []:
+                    try:
+                        p_ae = str(validate_safe_external_models_dir(Path(str(raw_ae))))
+                        if p_ae not in auth_extra:
+                            auth_extra.append(p_ae)
+                    except Exception:
+                        pass
                 saved_extra = str(data.get("extra_model_dir", "") or "").strip()
                 if saved_extra and not extra_dir:
                     try:
                         extra_dir = str(validate_safe_external_models_dir(Path(saved_extra)))
                     except Exception:
                         extra_dir = ""
+                if extra_dir and extra_dir not in auth_extra:
+                    auth_extra.append(extra_dir)
                 if data.get("output_dir"):
                     cand = Path(str(data["output_dir"]))
                     if _ensure_writable_dir(cand):
-                        return {"output_dir": str(cand.expanduser().resolve()), "extra_model_dir": extra_dir}
+                        resolved_out = str(cand.expanduser().resolve())
+                        if resolved_out not in auth_out:
+                            auth_out.append(resolved_out)
+                        return {
+                            "output_dir": resolved_out,
+                            "extra_model_dir": extra_dir,
+                            "authorized_output_dirs": auth_out,
+                            "authorized_extra_model_dirs": auth_extra,
+                        }
         except Exception:
             pass
     for candidate in (DEFAULT_OUTPUT_DIR, FALLBACK_OUTPUT_DIR, LOCAL_FALLBACK_DIR):
         if _ensure_writable_dir(candidate):
-            return {"output_dir": str(candidate.resolve()), "extra_model_dir": extra_dir}
+            resolved_out = str(candidate.resolve())
+            if resolved_out not in auth_out:
+                auth_out.append(resolved_out)
+            return {
+                "output_dir": resolved_out,
+                "extra_model_dir": extra_dir,
+                "authorized_output_dirs": auth_out,
+                "authorized_extra_model_dirs": auth_extra,
+            }
     fallback = (REPO_ROOT / "outputs").resolve()
     fallback.mkdir(parents=True, exist_ok=True)
-    return {"output_dir": str(fallback), "extra_model_dir": extra_dir}
+    resolved_fb = str(fallback)
+    if resolved_fb not in auth_out:
+        auth_out.append(resolved_fb)
+    return {
+        "output_dir": resolved_fb,
+        "extra_model_dir": extra_dir,
+        "authorized_output_dirs": auth_out,
+        "authorized_extra_model_dirs": auth_extra,
+    }
 
 
 def save_settings(settings: Dict[str, Any]) -> None:
@@ -327,13 +408,46 @@ def get_output_dir() -> Path:
     return p
 
 
-def set_output_dir(new_dir: str) -> Path:
-    global _SETTINGS_CACHE, _SETTINGS_CACHE_PATH
-    p = validate_safe_output_dir(Path(new_dir))
-    p.mkdir(parents=True, exist_ok=True)
+def _is_path_within_roots(target: Path, roots: List[Path]) -> bool:
+    for r in roots:
+        if target == r or _is_within(target, r):
+            return True
+    return False
+
+
+def is_authorized_output_dir(candidate: Path) -> bool:
+    p = candidate.expanduser().resolve()
     with _SETTINGS_LOCK:
         st = _active_settings()
+        saved_roots = [Path(x).resolve() for x in st.get("authorized_output_dirs", []) if x]
+        cur = Path(st["output_dir"]).resolve()
+        if cur not in saved_roots:
+            saved_roots.append(cur)
+    all_roots = saved_roots + [r for r in _builtin_authorized_output_roots() if r not in saved_roots]
+    return _is_path_within_roots(p, all_roots)
+
+
+def set_output_dir(new_dir: str, *, grant_authorization: bool = False) -> Path:
+    global _SETTINGS_CACHE, _SETTINGS_CACHE_PATH
+    p = validate_safe_output_dir(Path(new_dir))
+    with _SETTINGS_LOCK:
+        st = _active_settings()
+        saved_list: List[str] = list(st.get("authorized_output_dirs", []))
+        cur_str = str(Path(st["output_dir"]).resolve())
+        if cur_str not in saved_list:
+            saved_list.append(cur_str)
+        allowed_roots = [Path(x).resolve() for x in saved_list if x] + _builtin_authorized_output_roots()
+        if not grant_authorization and not _is_path_within_roots(p, allowed_roots):
+            raise DirectoryAuthorizationError(
+                "Folder is outside authorized Graphless storage locations. "
+                "Click 'Browse Folder...' to authorize a new folder via the system dialog, "
+                "pass --output-dir at startup, or launch with --require-auth."
+            )
+        p.mkdir(parents=True, exist_ok=True)
+        if str(p) not in saved_list:
+            saved_list.append(str(p))
         st["output_dir"] = str(p)
+        st["authorized_output_dirs"] = saved_list
         save_settings(st)
         _SETTINGS_CACHE = st
         _SETTINGS_CACHE_PATH = settings_path()
@@ -368,21 +482,38 @@ def get_extra_model_dir() -> str:
         return str(_active_settings().get("extra_model_dir", "") or "")
 
 
-def set_extra_model_dir(new_dir: str) -> str:
+def set_extra_model_dir(new_dir: str, *, grant_authorization: bool = False) -> str:
     global _SETTINGS_CACHE, _SETTINGS_CACHE_PATH
     cleaned = (new_dir or "").strip()
     resolved_str = ""
+    p_resolved: Optional[Path] = None
     if cleaned:
-        p = validate_safe_external_models_dir(Path(cleaned))
-        subdirs = resolve_extra_model_subdirs(str(p))
-        if not subdirs["checkpoints"] and not subdirs["loras"]:
+        p_resolved = validate_safe_external_models_dir(Path(cleaned))
+        subdirs = resolve_extra_model_subdirs(str(p_resolved))
+        if not subdirs["checkpoints"] and not subdirs["loras"] and not subdirs["upscale_models"]:
             raise ValueError(
-                "No checkpoints or LoRAs found in that folder (expected a ComfyUI/Forge folder, models/ directory, or folder containing .safetensors)."
+                "No .safetensors checkpoints, LoRAs, or upscalers found in that folder "
+                "(expected a ComfyUI/Forge folder, models/ directory, or folder containing .safetensors)."
             )
-        resolved_str = str(p)
+        resolved_str = str(p_resolved)
     with _SETTINGS_LOCK:
         st = _active_settings()
+        saved_extra_list: List[str] = list(st.get("authorized_extra_model_dirs", []))
+        cur_extra = str(st.get("extra_model_dir", "") or "").strip()
+        if cur_extra and cur_extra not in saved_extra_list:
+            saved_extra_list.append(cur_extra)
+        if p_resolved is not None:
+            allowed_roots = [Path(x).resolve() for x in saved_extra_list if x]
+            if not grant_authorization and not _is_path_within_roots(p_resolved, allowed_roots):
+                raise DirectoryAuthorizationError(
+                    "External model folder is not yet authorized. "
+                    "Click 'Browse...' in Pro Studio Controls to authorize via the system dialog, "
+                    "pass --extra-models-dir at startup, or launch with --require-auth."
+                )
+            if resolved_str not in saved_extra_list:
+                saved_extra_list.append(resolved_str)
         st["extra_model_dir"] = resolved_str
+        st["authorized_extra_model_dirs"] = saved_extra_list
         save_settings(st)
         _SETTINGS_CACHE = st
         _SETTINGS_CACHE_PATH = settings_path()
@@ -390,32 +521,42 @@ def set_extra_model_dir(new_dir: str) -> str:
 
 
 def list_checkpoints() -> List[str]:
-    dirs = [COMFY_DIR / "models" / "checkpoints"]
+    internal_dir = COMFY_DIR / "models" / "checkpoints"
     extra = resolve_extra_model_subdirs(get_extra_model_dir())
-    for ed in extra["checkpoints"]:
-        if ed not in dirs:
-            dirs.append(ed)
     seen: Set[str] = set()
-    for d in dirs:
-        if not d.is_dir():
+    if internal_dir.is_dir():
+        for p in internal_dir.iterdir():
+            if p.is_file() and not p.name.startswith(".") and p.suffix.lower() in {".safetensors", ".ckpt"}:
+                seen.add(p.name)
+    ext_allowed = _external_ckpt_exts()
+    for d in extra["checkpoints"]:
+        if not d.is_dir() or d == internal_dir:
             continue
         for p in d.iterdir():
-            if p.is_file() and not p.name.startswith(".") and p.suffix.lower() in {".safetensors", ".ckpt"}:
+            if p.is_file() and not p.name.startswith(".") and p.suffix.lower() in ext_allowed:
                 seen.add(p.name)
     return sorted(seen)
 
 
 def find_model_file(kind: str, filename: str) -> Optional[Path]:
+    clean_name = (filename or "").strip()
+    if not clean_name or clean_name.startswith(".") or Path(clean_name).name != clean_name:
+        return None
     base_sub = "checkpoints" if kind == "checkpoints" else "loras"
-    dirs = [COMFY_DIR / "models" / base_sub]
+    internal_dir = COMFY_DIR / "models" / base_sub
+    dirs = [internal_dir]
     extra = resolve_extra_model_subdirs(get_extra_model_dir())
     for ed in extra.get(base_sub, []):
         if ed not in dirs:
             dirs.append(ed)
+    ext_allowed = _external_ckpt_exts() if kind == "checkpoints" else {".safetensors"}
     for d in dirs:
-        cand = d / filename
-        if cand.is_file():
-            return cand
+        cand = d / clean_name
+        if not cand.is_file():
+            continue
+        if d != internal_dir and cand.suffix.lower() not in ext_allowed:
+            continue
+        return cand
     return None
 
 
@@ -462,17 +603,20 @@ def resolve_wan14b_lora_pair(lora_name: str, avail_loras: List[str]) -> Tuple[st
 
 
 def list_upscale_models() -> List[str]:
-    dirs = [COMFY_DIR / "models" / "upscale_models"]
+    internal_dir = COMFY_DIR / "models" / "upscale_models"
+    dirs = [internal_dir]
     extra = resolve_extra_model_subdirs(get_extra_model_dir())
     for ed in extra["upscale_models"]:
         if ed not in dirs:
             dirs.append(ed)
+    ext_allowed = _external_upscale_exts()
     seen: Set[str] = set()
     for d in dirs:
         if not d.is_dir():
             continue
+        allowed = {".safetensors", ".pth", ".pt"} if d == internal_dir else ext_allowed
         for p in d.iterdir():
-            if p.is_file() and not p.name.startswith(".") and p.suffix.lower() in {".safetensors", ".pth", ".pt"}:
+            if p.is_file() and not p.name.startswith(".") and p.suffix.lower() in allowed:
                 seen.add(p.name)
     return sorted(seen)
 

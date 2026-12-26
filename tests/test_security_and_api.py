@@ -220,39 +220,93 @@ class SecurityAndAPITests(unittest.TestCase):
         self.assertEqual(len(remaining_done), config.MAX_JOB_HISTORY)
         self.assertIsNotNone(worker.get_job(extra))
 
-    def test_external_model_library_linking_api(self):
+    def test_external_model_library_linking_and_directory_authorization_policy(self):
         ext_root = self.tmp_path / "ExternalComfyUI"
         (ext_root / "models" / "checkpoints").mkdir(parents=True, exist_ok=True)
         (ext_root / "models" / "loras").mkdir(parents=True, exist_ok=True)
         (ext_root / "models" / "checkpoints" / "external_anime_xl.safetensors").write_bytes(b"fake")
+        (ext_root / "models" / "checkpoints" / "untrusted_legacy.ckpt").write_bytes(b"pickle")
         (ext_root / "models" / "loras" / "external_style_lora.safetensors").write_bytes(b"fake")
 
+        unauth_other_dir = self.tmp_path / "UnauthoredDesktopFolder"
+        unauth_other_dir.mkdir(parents=True, exist_ok=True)
+        auth_child_dir = self.out_dir / "CampaignPortraits"
+
+        # 1. Default no-auth mode: unauthenticated HTTP cannot pivot output_dir or extra_model_dir to arbitrary folders
         srv, base = self._start_server(api_token=None)
         try:
-            req = urllib.request.Request(
-                f"{base}/api/set-extra-models",
-                data=json.dumps({"extra_model_dir": str(ext_root)}).encode("utf-8"),
+            for route, payload in (
+                ("/api/set-folder", {"output_dir": str(unauth_other_dir)}),
+                ("/api/generate-image", {"prompt": "knight", "output_dir": str(unauth_other_dir)}),
+                ("/api/set-extra-models", {"extra_model_dir": str(ext_root)}),
+            ):
+                req_deny = urllib.request.Request(
+                    f"{base}{route}",
+                    data=json.dumps(payload).encode("utf-8"),
+                    method="POST",
+                    headers={"Content-Type": "application/json", "Origin": base},
+                )
+                with self.assertRaises(urllib.error.HTTPError) as ctx_deny:
+                    urllib.request.urlopen(req_deny)
+                self.assertEqual(ctx_deny.exception.code, 403, f"Expected 403 on unauthorized {route}")
+
+            # Subfolders inside an already-authorized Output Folder remain seamlessly usable
+            req_sub = urllib.request.Request(
+                f"{base}/api/set-folder",
+                data=json.dumps({"output_dir": str(auth_child_dir)}).encode("utf-8"),
                 method="POST",
                 headers={"Content-Type": "application/json", "Origin": base},
             )
-            resp = json.loads(urllib.request.urlopen(req).read().decode("utf-8"))
+            resp_sub = json.loads(urllib.request.urlopen(req_sub).read().decode("utf-8"))
+            self.assertTrue(resp_sub["ok"])
+            self.assertEqual(Path(resp_sub["output_dir"]).resolve(), auth_child_dir.resolve())
+        finally:
+            srv.shutdown()
+            srv.server_close()
+
+        # 2. Authenticated (--require-auth / token) mode CAN authorize new valid folders, while still blocking external .ckpt pickles
+        token = "dir-auth-secret-token-12345"
+        srv_auth, base_auth = self._start_server(api_token=token)
+        try:
+            auth_hdrs = {
+                "Content-Type": "application/json",
+                "Origin": base_auth,
+                "Authorization": f"Bearer {token}",
+            }
+            req_ext = urllib.request.Request(
+                f"{base_auth}/api/set-extra-models",
+                data=json.dumps({"extra_model_dir": str(ext_root)}).encode("utf-8"),
+                method="POST",
+                headers=auth_hdrs,
+            )
+            resp = json.loads(urllib.request.urlopen(req_ext).read().decode("utf-8"))
             self.assertTrue(resp["ok"])
             self.assertIn("external_anime_xl.safetensors", resp["checkpoints"])
+            self.assertNotIn("untrusted_legacy.ckpt", resp["checkpoints"], "External .ckpt pickles must be blocked by default")
             self.assertIn("external_style_lora.safetensors", resp["loras"])
+
+            req_out = urllib.request.Request(
+                f"{base_auth}/api/set-folder",
+                data=json.dumps({"output_dir": str(unauth_other_dir)}).encode("utf-8"),
+                method="POST",
+                headers=auth_hdrs,
+            )
+            resp_out = json.loads(urllib.request.urlopen(req_out).read().decode("utf-8"))
+            self.assertTrue(resp_out["ok"])
 
             # Clear external link
             req_clr = urllib.request.Request(
-                f"{base}/api/set-extra-models",
+                f"{base_auth}/api/set-extra-models",
                 data=json.dumps({"extra_model_dir": ""}).encode("utf-8"),
                 method="POST",
-                headers={"Content-Type": "application/json", "Origin": base},
+                headers=auth_hdrs,
             )
             resp_clr = json.loads(urllib.request.urlopen(req_clr).read().decode("utf-8"))
             self.assertTrue(resp_clr["ok"])
             self.assertEqual(resp_clr["extra_model_dir"], "")
         finally:
-            srv.shutdown()
-            srv.server_close()
+            srv_auth.shutdown()
+            srv_auth.server_close()
 
     def test_favorites_delete_protection_inpaint_and_upscale_guards(self):
         import base64
