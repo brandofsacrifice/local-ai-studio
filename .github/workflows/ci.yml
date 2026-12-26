@@ -34,7 +34,7 @@ jobs:
         run: ruff check app scripts tests
 
       - name: Compile all Python modules
-        run: python -m py_compile app/config.py app/prompt_parser.py app/diagnostics.py app/benchmark.py app/preprocessors.py app/worker.py app/server.py scripts/install_engine.py scripts/download_models.py scripts/doctor.py
+        run: python -m py_compile app/config.py app/prompt_parser.py app/diagnostics.py app/benchmark.py app/preprocessors.py app/media_io.py app/pipelines_image.py app/pipelines_video.py app/worker.py app/server.py scripts/install_engine.py scripts/download_models.py scripts/doctor.py scripts/validate_release.py
 
       - name: Validate POSIX shell installers
         if: runner.os == 'Linux'
@@ -45,6 +45,9 @@ jobs:
 
       - name: Run automated unit & security test suite (pytest)
         run: pytest tests -v
+
+      - name: Run tiered integration & release metadata validator
+        run: python scripts/validate_release.py --level integration
 
       - name: Verify doctor diagnostic CLI runs cleanly on headless host
         run: python scripts/doctor.py --redact --json --exit-zero

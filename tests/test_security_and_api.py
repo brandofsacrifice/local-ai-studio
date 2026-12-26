@@ -235,6 +235,37 @@ class SecurityAndAPITests(unittest.TestCase):
         self.assertEqual(len(remaining_done), config.MAX_JOB_HISTORY)
         self.assertIsNotNone(worker.get_job(extra))
 
+    def test_worker_survives_comfyui_base_exception_interrupt_and_recovers(self):
+        import time
+        import unittest.mock
+        import pipelines_image
+        from worker import LocalGPUWorker
+
+        class InterruptProcessingException(BaseException):
+            """Matches ComfyUI comfy.model_management.InterruptProcessingException inheriting BaseException."""
+
+        calls = []
+
+        def fake_pipeline(w, jid, spec):
+            calls.append(jid)
+            if len(calls) == 1:
+                raise InterruptProcessingException()
+            w.update_job(jid, status="done", progress=100, message="Recovered cleanly")
+
+        with unittest.mock.patch.object(pipelines_image, "run_image_pipeline", side_effect=fake_pipeline):
+            w = LocalGPUWorker(start_worker_thread=True)
+            j1 = w.enqueue_job({"kind": "image", "output_dir": str(self.out_dir), "raw_prompt": "cancel me", "compiled_prompt": "x"})
+            j2 = w.enqueue_job({"kind": "image", "output_dir": str(self.out_dir), "raw_prompt": "recover me", "compiled_prompt": "y"})
+            deadline = time.time() + 5.0
+            while time.time() < deadline:
+                s1 = (w.get_job(j1["id"]) or {}).get("status")
+                s2 = (w.get_job(j2["id"]) or {}).get("status")
+                if s1 == "cancelled" and s2 == "done":
+                    break
+                time.sleep(0.05)
+            self.assertEqual((w.get_job(j1["id"]) or {}).get("status"), "cancelled")
+            self.assertEqual((w.get_job(j2["id"]) or {}).get("status"), "done")
+
     def test_external_model_library_linking_and_directory_authorization_policy(self):
         ext_root = self.tmp_path / "ExternalComfyUI"
         (ext_root / "models" / "checkpoints").mkdir(parents=True, exist_ok=True)

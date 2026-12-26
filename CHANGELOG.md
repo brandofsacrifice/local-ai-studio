@@ -2,6 +2,22 @@
 
 All notable changes to **Graphless** (formerly *Local AI Studio*) are documented in this file.
 
+## [0.3.1] - 2026-12-26 — Security & Engineering Hardening
+
+### Security & Filesystem Authorization Boundaries
+- **Privileged Storage & External Model Directory Authorization (`app/config.py`, `app/server.py`, `SECURITY.md`):** Separated privileged directory authorization from ordinary localhost HTTP media requests (`DirectoryAuthorizationError` -> `HTTP 403`). Unauthenticated HTTP callers can no longer pivot `output_dir` (`/api/set-folder`, `/api/generate-*`, `/api/upscale-image`) or `extra_model_dir` (`/api/set-extra-models`) to arbitrary host directories; new storage or model roots must be authorized via the native OS folder dialog (`Browse Folder...`), startup CLI flags (`--output-dir`, `--extra-models-dir`), `settings.json`, or an authenticated `--require-auth` / `STUDIO_API_TOKEN` session.
+- **`.safetensors`-Only External Model Policy (`app/config.py`):** External model libraries (`extra_model_dir`) now expose `.safetensors` checkpoints, LoRAs, and upscalers only by default, blocking arbitrary Python `pickle` execution via legacy `.ckpt` / `.pth` archives unless `--allow-pickle-models` is explicitly passed.
+
+### Supply Chain, Verification Accuracy & Hardware Tiers
+- **Persistent SHA-256 Verification Receipt Ledger (`scripts/download_models.py`, `app/diagnostics.py`):** Added size+`mtime_ns`-bound SHA-256 receipts (`engine/ComfyUI/models/.verified_sha256.json`) so `download_models.py` and `Doctor` accurately distinguish **`SHA-256 verified`** weights from **`Header-valid (SHA-256 unverified)`** files and **`User-supplied (unpinned)`** checkpoints without re-hashing 45 GB on startup.
+- **PyPI Wheel & Sdist Hash Verification (`requirements.in`, `requirements-lock.txt`, `scripts/install_engine.py`):** Compiled universal cross-platform `sha256` artifact hashes into `requirements-lock.txt` and enforced `uv pip install --require-hashes --no-deps` + `uv pip check` during engine installation.
+- **RAM + VRAM + Disk Hardware Recommendations (`scripts/download_models.py`, `INSTALL_1CLICK.bat`, `install.sh`):** `evaluate_hardware_tier()` now evaluates GPU VRAM, host RAM, and free disk headroom together (`16 GB+ VRAM`, `32 GB+ physical RAM`, and `60 GB+ free disk` for Wan 2.2 14B `recommended`, falling back conservatively to Wan 2.2 5B `light` on 16 GB RAM machines or when RAM detection is incomplete, and supporting `--pack auto` for unattended installs).
+
+### Modularization, Adaptive GPU ETA & Tiered Release Validation
+- **Modular Backend & Zero-Build Frontend (`app/`, `app/static/`):** Split monolithic `app/worker.py` into `worker.py` (queue/cancellation/VRAM cache coordinator), `media_io.py`, `pipelines_image.py`, and `pipelines_video.py`; split `app/static/app.js` into `state.js`, `inpaint.js`, `gallery.js`, and `app.js` under strict `script-src 'self'` CSP.
+- **Hardware-Aware Generation Time Estimates (`app/pipelines_image.py`, `app/static/state.js`):** Replaced hardcoded `~4s/img` assumptions with locally calibrated per-GPU timing stored in browser `localStorage` (accounting separately for megapixel-steps, cold model loads, ControlNet overhead, and CPU fallback).
+- **Tiered Integration & Live GPU Release Validator (`scripts/validate_release.py`, `.github/workflows/ci.yml`, `app/worker.py`):** Added `--level integration` (automated in Ubuntu & Windows CI) and `--level hardware` (verified live on Windows 11 + NVIDIA RTX 5080 across SDXL gen, ControlNet DWPose, Img2Img Remix, Brush Inpaint with `max_diff == 0` unmasked preservation, `2×` Tiled Upscale, Wan 2.2 5B & 14B video generation, mid-job cancellation + GPU recovery, and non-destructive user data preservation). Also fixed two bugs caught directly by the new validator: `sys.path` module-shadowing order when `engine/ComfyUI` is present, and catching ComfyUI's `BaseException`-derived `InterruptProcessingException` so mid-step **Stop** never terminates the background GPU worker thread.
+
 ## [0.3.0] - 2026-12-26 — Edit & Enhance
 
 ### Creative Workflow Additions (`Generate → Pose → Remix → Inpaint → Upscale → Animate → Extend`)

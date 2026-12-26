@@ -56,8 +56,10 @@ __all__ = [
     "read_video_frames_rgb",
 ]
 
-sys.path.insert(0, str(STUDIO_DIR))
-sys.path.insert(0, str(COMFY_DIR))
+for _p in (str(COMFY_DIR), str(STUDIO_DIR)):
+    if _p in sys.path:
+        sys.path.remove(_p)
+    sys.path.insert(0, _p)
 
 
 class JobCancelledError(Exception):
@@ -463,7 +465,9 @@ class LocalGPUWorker:
                     run_upscale_pipeline(self, jid, spec)
                 elif spec["kind"] == "video":
                     run_video_pipeline(self, jid, spec)
-            except Exception as exc:
+            except BaseException as exc:
+                if isinstance(exc, (KeyboardInterrupt, SystemExit)):
+                    raise
                 elapsed = round(max(0.0, time.time() - t_start), 1)
                 if (
                     isinstance(exc, JobCancelledError)

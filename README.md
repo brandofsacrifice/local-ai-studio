@@ -1,20 +1,20 @@
 # Graphless — Free, Local & Uncensored Image + Video Gen
 
 [![CI](https://github.com/brandofsacrifice/graphless/actions/workflows/ci.yml/badge.svg)](https://github.com/brandofsacrifice/graphless/actions/workflows/ci.yml)
-[![Version](https://img.shields.io/badge/version-0.3.0-f5c86b)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-0.3.1-f5c86b)](CHANGELOG.md)
 [![Status](https://img.shields.io/badge/status-active%20release-22c55e)](CHANGELOG.md)
 [![License: GPL-3.0](https://img.shields.io/badge/License-GPLv3-38bdf8.svg)](LICENSE)
 
-> **Project Status:** `v0.3.0` — Active release (verified on Windows 11 + NVIDIA RTX CUDA and cross-OS Ubuntu/Windows CI).
+> **Project Status:** `v0.3.1` — Active release (verified on Windows 11 + NVIDIA RTX CUDA and cross-OS Ubuntu/Windows CI).
 
 I originally built this for myself while prototyping an indie game. I wanted a self-sufficient, free setup on my own GPU where I could generate character art until I liked it, lock exact poses from reference pictures, remix or brush-repair details, upscale keepers, and animate clips with Wan 2.2 — without burning money on API tokens, hitting cloud content filters, or wiring ComfyUI node graphs. Once the end-to-end loop (`Generate → Pose Ref → Remix → Inpaint Repair → 2× Upscale → Animate → Extend`) felt good in a single page, I packaged it into an open-source installer so anyone else can run it too.
 
 ### Download Graphless (No Git Required)
 
-**[⬇ Download Graphless v0.3.0 — ZIP](https://github.com/brandofsacrifice/graphless/archive/refs/tags/v0.3.0.zip)** &nbsp;·&nbsp; [Latest Release](https://github.com/brandofsacrifice/graphless/releases/latest) &nbsp;·&nbsp; [Hardware Benchmarks](BENCHMARKS.md) &nbsp;·&nbsp; [Installation Guide](#quick-install-windows-linux-wsl2--macos)
+**[⬇ Download Graphless v0.3.1 — ZIP](https://github.com/brandofsacrifice/graphless/archive/refs/tags/v0.3.1.zip)** &nbsp;·&nbsp; [Latest Release](https://github.com/brandofsacrifice/graphless/releases/latest) &nbsp;·&nbsp; [Hardware Benchmarks](BENCHMARKS.md) &nbsp;·&nbsp; [Installation Guide](#quick-install-windows-linux-wsl2--macos)
 
 **Windows (First-Time Users):**
-1. Click **[Download Graphless v0.3.0 — ZIP](https://github.com/brandofsacrifice/graphless/archive/refs/tags/v0.3.0.zip)** and extract the folder anywhere on your PC.
+1. Click **[Download Graphless v0.3.1 — ZIP](https://github.com/brandofsacrifice/graphless/archive/refs/tags/v0.3.1.zip)** and extract the folder anywhere on your PC.
 2. Double-click **`INSTALL_1CLICK.bat`** and press Enter to install your hardware-recommended model pack.
 3. Double-click **`LAUNCH_STUDIO.bat`** — opens **`http://127.0.0.1:7865`** in your browser.
 
