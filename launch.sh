@@ -5,7 +5,7 @@ cd "$(dirname "$0")"
 VENV_PY="./engine/ComfyUI/.venv/bin/python"
 
 if [[ ! -x "$VENV_PY" ]]; then
-  echo "Free, Local & Uncensored AI Studio engine is not installed yet!"
+  echo "Graphless engine is not installed yet!"
   echo "Run ./install.sh first (or follow the manual steps in README.md)."
   exit 1
 fi

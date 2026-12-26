@@ -1,5 +1,5 @@
 """
-HTTP Web Server & CLI Entrypoint for Free, Local & Uncensored AI Studio.
+HTTP Web Server & CLI Entrypoint for Graphless — Free, Local & Uncensored Image + Video Gen.
 - Enforces loopback Host (DNS-rebinding defense), strict CSP (zero unsafe-inline), CSRF guards, and output confinement
 - Optional cryptographic token/cookie authentication (`STUDIO_API_TOKEN` or `--require-auth`) for multi-user / tunnel setups
 - Exposes `/api/diagnostics`, `/api/licenses`, `/api/recipe`, chunked HTTP Range media streaming, and `--doctor` / `--self-test`
@@ -775,7 +775,7 @@ class StudioHandler(BaseHTTPRequestHandler):
 
 def run_self_test() -> int:
     """Fast non-destructive health, model-integrity, recipe, auth, and strict-CSP security verification."""
-    print(f"[SelfTest] Free, Local & Uncensored AI Studio v{STUDIO_VERSION}", flush=True)
+    print(f"[SelfTest] Graphless v{STUDIO_VERSION}", flush=True)
     import av  # noqa: F401
     import cv2  # noqa: F401
     import numpy  # noqa: F401
@@ -947,7 +947,7 @@ def _is_studio_already_running(host: str, port: int) -> bool:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description=f"Free, Local & Uncensored AI Studio Web Server (v{STUDIO_VERSION}).")
+    parser = argparse.ArgumentParser(description=f"Graphless Web Server — Free, Local & Uncensored Image + Video Gen (v{STUDIO_VERSION}).")
     parser.add_argument("--port", type=int, default=int(os.environ.get("STUDIO_PORT", "7865")), help="Local port (default 7865).")
     parser.add_argument("--open-browser", action="store_true", help="Open browser automatically after binding.")
     parser.add_argument(
@@ -996,9 +996,9 @@ def main() -> None:
     if args.extra_models_dir:
         try:
             linked = set_extra_model_dir(args.extra_models_dir)
-            print(f"[LocalAIStudio] Linked external model library: {linked}", flush=True)
+            print(f"[Graphless] Linked external model library: {linked}", flush=True)
         except Exception as exc:
-            print(f"[LocalAIStudio] WARN: Could not link --extra-models-dir ({exc})", flush=True)
+            print(f"[Graphless] WARN: Could not link --extra-models-dir ({exc})", flush=True)
 
     if args.doctor:
         diag = collect_diagnostics(port=args.port)
@@ -1049,12 +1049,12 @@ def main() -> None:
     except OSError as exc:
         in_use = exc.errno == errno.EADDRINUSE or getattr(exc, "winerror", None) == 10048
         if in_use and _is_studio_already_running(host, port):
-            print(f"[LocalAIStudio] Already running at {base_url}", flush=True)
+            print(f"[Graphless] Already running at {base_url}", flush=True)
             if args.open_browser:
                 webbrowser.open(base_url)
             return
         print(
-            f"[LocalAIStudio] ERROR: Port {port} is unavailable ({exc}).\n"
+            f"[Graphless] ERROR: Port {port} is unavailable ({exc}).\n"
             f"  Fix -> Pass `--port 7866` or set `STUDIO_PORT=7866`.",
             flush=True,
         )
@@ -1064,7 +1064,7 @@ def main() -> None:
 
     get_worker()
     auth_label = "ENABLED (Bearer / HttpOnly session cookie)" if api_token else "off (single-user localhost; pass --require-auth to lock)"
-    print(f"[LocalAIStudio v{STUDIO_VERSION}] Running at {launch_url}  |  Auth: {auth_label}  |  Output: {get_output_dir()}", flush=True)
+    print(f"[Graphless v{STUDIO_VERSION}] Running at {launch_url}  |  Auth: {auth_label}  |  Output: {get_output_dir()}", flush=True)
     if args.open_browser:
         threading.Timer(0.4, lambda: webbrowser.open(launch_url)).start()
     try:

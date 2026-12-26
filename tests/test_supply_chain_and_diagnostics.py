@@ -113,7 +113,7 @@ class SupplyChainAndDiagnosticsTests(unittest.TestCase):
 
         diag = diagnostics.collect_diagnostics(port=65530, redact_paths=True)
         report = diagnostics.format_doctor_report(diag)
-        self.assertIn("Studio Doctor", report)
+        self.assertIn("Graphless Doctor", report)
         self.assertNotIn(str(Path.home()), report)
 
     def test_prune_packs_reclaims_managed_and_preserves_custom_models(self):
@@ -292,7 +292,7 @@ class SupplyChainAndDiagnosticsTests(unittest.TestCase):
             },
         }
         console_txt = benchmark.format_benchmark_console(fake_report)
-        self.assertIn("Local AI Studio Benchmark", console_txt)
+        self.assertIn("Graphless Benchmark", console_txt)
         self.assertIn("3.60s warm / 14.20s cold", console_txt)
         self.assertIn("54.10s", console_txt)
         md_txt = benchmark.format_benchmark_markdown(fake_report)

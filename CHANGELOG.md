@@ -1,6 +1,12 @@
 # Changelog
 
-All notable changes to **Free, Local & Uncensored AI Studio** are documented in this file.
+All notable changes to **Graphless** (formerly *Local AI Studio*) are documented in this file.
+
+## [0.2.4] - 2026-12-26
+
+### Project Rebrand to Graphless
+- Renamed project and GitHub repository to **Graphless** (`brandofsacrifice/graphless`) — *"Graphless — Free, Local & Uncensored Image + Video Gen"* — across the Web UI, CLI tools, installers, `pyproject.toml`, and documentation.
+- Preserved backwards compatibility for PNG recipes generated under `v0.1.0`–`v0.2.3` (`graphless_recipe` with automatic fallback to `local_ai_studio_recipe`).
 
 ## [0.2.3] - 2026-12-26
 

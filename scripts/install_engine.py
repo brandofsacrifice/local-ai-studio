@@ -1,5 +1,5 @@
 """
-Deterministic Engine Installer for Free, Local & Uncensored AI Studio.
+Deterministic Engine Installer for Graphless.
 - Clones ComfyUI and checks out the exact tested commit pinned in `engine-manifest.json`
   (or deliberately upgrades via `--update-comfyui`)
 - Creates an isolated Python 3.12 virtual environment via `uv` (Windows, Linux, WSL2, macOS)
@@ -166,7 +166,7 @@ def _verify_environment(py_exe: Path) -> None:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Install pinned ComfyUI engine & Python venv for Local AI Studio.")
+    parser = argparse.ArgumentParser(description="Install pinned ComfyUI engine & Python venv for Graphless.")
     parser.add_argument(
         "--cuda",
         default="auto",

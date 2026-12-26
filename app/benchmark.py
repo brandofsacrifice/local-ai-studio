@@ -301,7 +301,7 @@ def run_benchmark(stages_csv: str = "all", include_model_names: bool = False) ->
         "cuda": cuda_label,
     }
 
-    print(f"\n[Benchmark] Local AI Studio v{STUDIO_VERSION} — starting stages: {', '.join(requested)}", flush=True)
+    print(f"\n[Benchmark] Graphless v{STUDIO_VERSION} — starting stages: {', '.join(requested)}", flush=True)
     print(f"[Benchmark] GPU: {gpu_name} ({vram_gb} GB VRAM) | PyTorch {torch.__version__} | CUDA {cuda_label}", flush=True)
 
     stage_results: Dict[str, Dict[str, Any]] = {}
@@ -588,7 +588,7 @@ def format_benchmark_console(report: Dict[str, Any]) -> str:
     peak_vram_str = f"{summ['peak_alloc_vram_gb']:.2f} GB allocated ({summ['peak_reserved_vram_gb']:.2f} GB reserved)"
 
     lines = [
-        f"Local AI Studio Benchmark (v{sys_info['studio_version']} • ComfyUI {sys_info['comfyui_commit']})",
+        f"Graphless Benchmark (v{sys_info['studio_version']} • ComfyUI {sys_info['comfyui_commit']})",
         "─" * 68,
         f"OS:                     {sys_info['os']}",
         f"GPU:                    {sys_info['gpu']}",
@@ -631,7 +631,7 @@ def format_benchmark_markdown(report: Dict[str, Any]) -> str:
     )
 
     md = [
-        f"## Local AI Studio Benchmark Report (`v{sys_info['studio_version']}`)",
+        f"## Graphless Benchmark Report (`v{sys_info['studio_version']}`)",
         "",
         f"- **Generated (UTC):** `{sys_info['timestamp_utc']}` (sanitized — zero local paths or usernames)",
         f"- **ComfyUI Pin:** `{sys_info['comfyui_commit']}`",

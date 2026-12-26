@@ -1,5 +1,5 @@
 """
-Self-diagnosis CLI for Free, Local & Uncensored AI Studio.
+Self-diagnosis CLI for Graphless.
 Checks Python venv, GPU/CUDA/driver match, pinned ComfyUI commit, model pack integrity, disk space, and port status.
 Usage:
   python scripts/doctor.py             # Human-readable diagnostic report
@@ -18,7 +18,7 @@ from diagnostics import collect_diagnostics, format_doctor_report  # noqa: E402
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Run Local AI Studio environment & model diagnostics.")
+    parser = argparse.ArgumentParser(description="Run Graphless environment & model diagnostics.")
     parser.add_argument("--port", type=int, default=7865, help="Port to probe (default 7865).")
     parser.add_argument("--redact", action="store_true", help="Redact home directory paths for safe sharing in bug reports.")
     parser.add_argument("--json", action="store_true", help="Print structured JSON output.")

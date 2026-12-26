@@ -15,8 +15,8 @@ REPO_ROOT = STUDIO_DIR.parent
 MANIFEST_PATH = REPO_ROOT / "engine-manifest.json"
 COMFY_DIR = REPO_ROOT / "engine" / "ComfyUI"
 SCRIPTS_DIR = REPO_ROOT / "scripts"
-DEFAULT_OUTPUT_DIR = Path.home() / "Pictures" / "LocalAIStudio"
-FALLBACK_OUTPUT_DIR = Path.home() / "LocalAIStudio"
+DEFAULT_OUTPUT_DIR = Path.home() / "Pictures" / "Graphless"
+FALLBACK_OUTPUT_DIR = Path.home() / "Graphless"
 LOCAL_FALLBACK_DIR = REPO_ROOT / "outputs"
 
 MAX_JSON_BODY_BYTES = 64 * 1024 * 1024
@@ -24,7 +24,8 @@ MAX_DECODED_IMAGE_PIXELS = 64_000_000
 STREAM_CHUNK_BYTES = 64 * 1024
 MAX_JOB_HISTORY = 30
 MAX_PENDING_JOBS = 64
-PNG_RECIPE_KEY = "local_ai_studio_recipe"
+PNG_RECIPE_KEY = "graphless_recipe"
+LEGACY_PNG_RECIPE_KEY = "local_ai_studio_recipe"
 
 DEFAULT_IMAGE_CKPT = "sd_xl_base_1.0.safetensors"
 CONTROLNET_NAME = "controlnet-union-sdxl-promax.safetensors"
@@ -503,7 +504,7 @@ def collect_runtime_licenses() -> Dict[str, Any]:
     models_dir = COMFY_DIR / "models"
     items: List[Dict[str, Any]] = [
         {
-            "component": f"Free, Local & Uncensored AI Studio (v{STUDIO_VERSION})",
+            "component": f"Graphless (v{STUDIO_VERSION})",
             "category": "Application Code",
             "license": "GPL-3.0",
             "url": "https://www.gnu.org/licenses/gpl-3.0.html",

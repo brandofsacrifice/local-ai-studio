@@ -12,6 +12,7 @@ venv/
 # User runtime settings & generated media
 app/settings.json
 outputs/
+Graphless/
 LocalAIStudio/
 
 # Python bytecode, linter/test & OS caches

@@ -168,7 +168,7 @@ def _probe_port(port: int) -> Dict[str, str]:
                 return {
                     "id": "port",
                     "status": "ok",
-                    "summary": f"Free & Local AI Studio is already running on http://{host}:{port}.",
+                    "summary": f"Graphless is already running on http://{host}:{port}.",
                     "remediation": "",
                 }
     except Exception:
@@ -395,7 +395,7 @@ def collect_diagnostics(port: int = 7865, redact_paths: bool = False) -> Dict[st
 def format_doctor_report(diag: Dict[str, Any]) -> str:
     icons = {"ok": "[OK]  ", "warn": "[WARN]", "error": "[FAIL]"}
     lines = [
-        f"=== Free, Local & Uncensored AI Studio Doctor (v{diag['version']}) ===",
+        f"=== Graphless Doctor (v{diag['version']}) ===",
         f"Platform : {diag['os']}",
         f"Overall  : {diag['overall'].upper()}",
         "",

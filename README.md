@@ -1,11 +1,11 @@
-# Free, Local & Uncensored AI Studio — Image Gen & Video Gen
+# Graphless — Free, Local & Uncensored Image + Video Gen
 
-[![CI](https://github.com/brandofsacrifice/local-ai-studio/actions/workflows/ci.yml/badge.svg)](https://github.com/brandofsacrifice/local-ai-studio/actions/workflows/ci.yml)
-[![Version](https://img.shields.io/badge/version-0.2.3-f5c86b)](CHANGELOG.md)
+[![CI](https://github.com/brandofsacrifice/graphless/actions/workflows/ci.yml/badge.svg)](https://github.com/brandofsacrifice/graphless/actions/workflows/ci.yml)
+[![Version](https://img.shields.io/badge/version-0.2.4-f5c86b)](CHANGELOG.md)
 [![Status](https://img.shields.io/badge/status-active%20early%20release-22c55e)](CHANGELOG.md)
 [![License: GPL-3.0](https://img.shields.io/badge/License-GPLv3-38bdf8.svg)](LICENSE)
 
-> **Project Status:** `v0.2.3` — Active early release (verified on Windows 11 + NVIDIA RTX CUDA and cross-OS Ubuntu/Windows CI).
+> **Project Status:** `v0.2.4` — Active early release (verified on Windows 11 + NVIDIA RTX CUDA and cross-OS Ubuntu/Windows CI).
 
 I originally built this for myself while prototyping an indie game. I wanted a self-sufficient, free setup on my own GPU where I could generate character art until I liked it, lock exact poses from reference pictures, remix details, and animate clips with Wan 2.2 — without burning money on API tokens, hitting cloud content filters, or wiring ComfyUI node graphs. Once the workflow (`Generate → Pose Ref → Remix → Animate → Extend`) actually felt good in a single page, I cleaned it up into an open-source installer so anyone else can run it too.
 
@@ -13,7 +13,7 @@ I originally built this for myself while prototyping an indie game. I wanted a s
 - **The app itself filters nothing:** No cloud calls, no accounts, no telemetry, and no prompt blocklists. Style presets add quality tags for convenience, or you can select `Raw Prompt` to pass your exact text to the model untouched.
 - **Your checkpoint decides the rest:** What a model knows how to draw — and its license — depends on the weights you load. `--pack image` installs standard **SDXL Base 1.0** (`CreativeML Open RAIL++-M`, more conservative base training), while `--pack image-illustrious` (or `--pack recommended-illustrious`) installs **[Illustrious-XL v0.1](https://huggingface.co/OnomaAIResearch/Illustrious-xl-early-release-v0)** (`Fair AI Public License 1.0-SD`) out of the box. You can also drop in or link any `.safetensors` checkpoint and Wan 2.2 Motion LoRA from Civitai or Hugging Face.
 
-![Free, Local & Uncensored AI Studio Web UI](docs/studio_ui_showcase.jpg)
+![Graphless Web UI](docs/studio_ui_showcase.jpg)
 
 | 4-Stage Image, Pose Lock & Img2Img Remix Pipeline | Local Wan 2.2 14B Image-to-Video |
 | :---: | :---: |
@@ -104,12 +104,12 @@ All weights download directly from Hugging Face (`$0`, no account required; zero
 
 | Tool | Setup Effort | Node Graph Exposure | Pose / Depth ControlNet | Local Video Gen | Content Filters | UI Focus |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| **Local AI Studio (This Repo)** | 1 script (`INSTALL_1CLICK.bat` / `./install.sh`) with hardware-aware pack advice & SHA-256 checks | Hidden (pinned ComfyUI runs in-process) | Built-in dropzone (CPU DWPose + Depth + Canny) | Built-in Wan 2.2 14B & 5B (16 GB offload, split-LoRA pairing, Extend) | None in app (ships Illustrious-XL & SDXL pack options) | Single-page prompt bar + gallery (`Reuse`, `Pose Ref`, `Remix`, `Animate`) |
+| **Graphless (This Repo)** | 1 script (`INSTALL_1CLICK.bat` / `./install.sh`) with hardware-aware pack advice & SHA-256 checks | Hidden (pinned ComfyUI runs in-process) | Built-in dropzone (CPU DWPose + Depth + Canny) | Built-in Wan 2.2 14B & 5B (16 GB offload, split-LoRA pairing, Extend) | None in app (ships Illustrious-XL & SDXL pack options) | Single-page prompt bar + gallery (`Reuse`, `Pose Ref`, `Remix`, `Animate`) |
 | **ComfyUI** | Medium–High (custom nodes, workflows, manual wiring) | Full node graph (maximum flexibility, steepest learning curve) | Manual node + preprocessor setup | Supports Wan, Hunyuan, LTX, Mochi, etc. via node graphs | None in app | Infinite node-graph canvas |
 | **Fooocus** | Very Low (1-click SDXL launcher) | Hidden | Built-in PyraCanny / CPDS / ImagePrompt | No video generation (frozen / maintenance-only) | None in app | Minimalist SDXL image prompt box |
 | **SwarmUI** | Medium (.NET + ComfyUI backend installer) | Optional (tabs + raw Comfy workflow tab) | Supported via ControlNet parameter panels | Supported via ComfyUI backend setup | None in app | Dense multi-tab power-user dashboard |
 
-**When raw ComfyUI is the better pick:** Choose raw **ComfyUI** (or **SwarmUI**) if you want custom multi-node pipelines, Flux / SD3.5 / Hunyuan / LTX architectures, regional prompting, IP-Adapter chains, or thousands of community custom nodes. Choose this repo when you want SDXL/Illustrious images, pose locking, remixing, and 16 GB Wan 2.2 video working together out of one window without node wiring.
+**When raw ComfyUI is the better pick:** Choose raw **ComfyUI** (or **SwarmUI**) if you want custom multi-node pipelines, Flux / SD3.5 / Hunyuan / LTX architectures, regional prompting, IP-Adapter chains, or thousands of community custom nodes. Choose **Graphless** when you want SDXL/Illustrious images, pose locking, remixing, and 16 GB Wan 2.2 video working together out of one window without node wiring.
 
 ---
 
@@ -180,7 +180,7 @@ Full details are in **[SECURITY.md](SECURITY.md)**. By default the server binds 
 - **Initial download size:** `--pack recommended` / `recommended-illustrious` is **~44.7 GB** (~6–15 min on gigabit fiber, ~60–75 min on 100 Mbps broadband; resumable on interrupt).
 - **Long chained video drift (`>15–20s`):** Multi-segment chaining feeds the last RGB frame of segment $N$ into segment $N+1$, so color/detail drift builds up across 6–12 segments; 1–3 segments (`5–15s`) stay sharpest.
 - **8–10 GB VRAM peaks:** Stacking batch counts `4–8` + `ControlNet Union` + `Img2Img Remix` simultaneously can peak around `11–12 GB` VRAM; keep batch size at `1–2` on 8–10 GB GPUs.
-- **WSL2 disk & `/mnt/c` I/O:** Clone inside native Linux ext4 (`~/local-ai-studio`), not `/mnt/c/...` (slow 9P mount), and check your WSL2 `ext4.vhdx` size cap before downloading 45 GB packs.
+- **WSL2 disk & `/mnt/c` I/O:** Clone inside native Linux ext4 (`~/graphless`), not `/mnt/c/...` (slow 9P mount), and check your WSL2 `ext4.vhdx` size cap before downloading 45 GB packs.
 - **Cross-GPU seed variance:** Fixed seeds reproduce on the same GPU + CUDA build, not bit-for-bit across different GPU architectures.
 
 ---
@@ -195,14 +195,14 @@ Run **`python scripts/doctor.py`** (or click **Doctor** in the top bar) first �
 | **GPU Pill says `CPU Fallback` on NVIDIA PC** | Old NVIDIA driver or CPU-only PyTorch wheel. | Update NVIDIA driver, then re-run `uv run --python 3.12 scripts/install_engine.py --cuda auto`. |
 | **`Corrupted Model File` / `SafetensorError`** | Interrupted download or full disk. | Run `python scripts/download_models.py --verify`, then re-run `--pack <name>` to repair. |
 | **`Port 7865 is unavailable`** | Another app owns `7865`. | Launch with `--port 7866` or `STUDIO_PORT=7866`. |
-| **`Output Folder Permission Blocked` (Windows)** | Controlled Folder Access blocking `Pictures`. | Pick a folder outside `Pictures` (e.g. `C:\LocalAIStudio\Outputs`) in the Output Folder bar. |
+| **`Output Folder Permission Blocked` (Windows)** | Controlled Folder Access blocking `Pictures`. | Pick a folder outside `Pictures` (e.g. `C:\Graphless\Outputs`) in the Output Folder bar. |
 
 ---
 
 ## Repository Layout
 
 ```text
-local-ai-studio/
+graphless/
 ├── INSTALL_1CLICK.bat / LAUNCH_STUDIO.bat   # Windows 1-click installer & launcher
 ├── install.sh / launch.sh                   # Linux / WSL2 / macOS installer & launcher
 ├── engine-manifest.json                     # Pinned ComfyUI commit + model revisions, sizes, SHA-256s & licenses

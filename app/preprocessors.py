@@ -1,5 +1,5 @@
 """
-CPU-only (0 GPU VRAM) ControlNet preprocessors for Local AI Studio:
+CPU-only (0 GPU VRAM) ControlNet preprocessors for Graphless:
 - pose  : DWPose ONNX (yolox_l.onnx + dw-ll_ucoco_384.onnx) -> OpenPose-18 + Hands/Face skeleton
 - depth : Depth-Anything-V2-Small-hf (HuggingFace transformers) -> 3D depth silhouette
 - edges : OpenCV soft Canny edge contours

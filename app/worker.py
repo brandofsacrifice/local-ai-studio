@@ -19,6 +19,7 @@ from config import (
     COMFY_DIR,
     CONTROLNET_NAME,
     DEFAULT_IMAGE_CKPT,
+    LEGACY_PNG_RECIPE_KEY,
     MAX_DECODED_IMAGE_PIXELS,
     MAX_JOB_HISTORY,
     MAX_PENDING_JOBS,
@@ -67,7 +68,7 @@ def read_png_recipe(fpath: Path) -> Optional[Dict[str, Any]]:
 
     Image.MAX_IMAGE_PIXELS = MAX_DECODED_IMAGE_PIXELS
     with Image.open(fpath) as im:
-        raw = im.info.get(PNG_RECIPE_KEY)
+        raw = im.info.get(PNG_RECIPE_KEY) or im.info.get(LEGACY_PNG_RECIPE_KEY)
     if not raw:
         return None
     data = json.loads(raw)

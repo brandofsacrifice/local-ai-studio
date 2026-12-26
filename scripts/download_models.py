@@ -1,5 +1,5 @@
 """
-Reproducible & Auditable Model Pack Downloader, Hardware Advisor & Disk Pruner for Free, Local & Uncensored AI Studio.
+Reproducible & Auditable Model Pack Downloader, Hardware Advisor & Disk Pruner for Graphless.
 - Reads exact pinned Hugging Face commit `revision` SHAs, `size_bytes`, `sha256` digests, and licenses from `engine-manifest.json`
 - Verifies exact byte length + `.safetensors` binary tensor-offset headers in <1ms on quick checks
 - Verifies full cryptographic SHA-256 digests on every download and whenever `--verify --checksum` is run
@@ -620,7 +620,7 @@ def install_pack(pack_id: str, manifest: Dict[str, Any], force: bool = False) ->
 def main() -> None:
     manifest = load_manifest()
     pack_keys = list(manifest["packs"].keys())
-    parser = argparse.ArgumentParser(description="Download, verify, recommend, or prune pinned model packs for Local AI Studio.")
+    parser = argparse.ArgumentParser(description="Download, verify, recommend, or prune pinned model packs for Graphless.")
     parser.add_argument("--list", action="store_true", help="Show installed vs missing model packs.")
     parser.add_argument("--verify", action="store_true", help="Verify installed model files against engine-manifest.json.")
     parser.add_argument("--checksum", action="store_true", help="Also compute full SHA-256 digests on installed files during --verify.")

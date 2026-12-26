@@ -1,4 +1,4 @@
-# Contributing to Free, Local & Uncensored AI Studio
+# Contributing to Graphless
 
 Contributions that improve reliability, cross-platform support, model quality, or security — without turning the UI into a complicated node cockpit — are welcome.
 
@@ -8,14 +8,15 @@ Contributions that improve reliability, cross-platform support, model quality, o
 
 The codebase is intentionally small, dependency-light, and split into focused modules:
 
-- `engine-manifest.json` — Single source of truth for the Studio version, pinned ComfyUI commit, and pinned Hugging Face model `revision` SHAs, byte sizes, SHA-256 digests, and licenses.
+- `engine-manifest.json` — Single source of truth for the Graphless version, pinned ComfyUI commit, and pinned Hugging Face model `revision` SHAs, byte sizes, SHA-256 digests, and licenses.
 - `requirements-lock.txt` — Pinned cross-platform Python package versions (hardware-specific PyTorch wheels are selected per GPU/driver by `scripts/install_engine.py`).
 - `app/config.py` — Paths, presets, sampler configs, strict CSP header, safe Output Folder & path-confinement validators, and runtime license discovery.
 - `app/prompt_parser.py` — Pure natural-language prompt parser (batch count, aspect ratio, style presets); zero ML imports.
 - `app/diagnostics.py` — Self-diagnosis checks (`doctor`) and actionable runtime error translator (`classify_exception`).
 - `app/preprocessors.py` — Offline-first CPU DWPose ONNX, Depth-Anything-V2, and Canny ControlNet extractors.
 - `app/worker.py` — Thread-safe single-GPU queue managing VRAM transitions across SDXL, ControlNet Union, Img2Img Remix, and Wan 2.2 (14B / 5B).
-- `app/server.py` — Loopback HTTP server, security/auth guards, chunked media streaming, and CLI flags (`--open-browser`, `--require-auth`, `--doctor`, `--self-test`).
+- `app/benchmark.py` — Reproducible, privacy-sanitized GPU/VRAM/RAM benchmark harness (`--benchmark`).
+- `app/server.py` — Loopback HTTP server, security/auth guards, chunked media streaming, and CLI flags (`--open-browser`, `--require-auth`, `--doctor`, `--self-test`, `--smoke-test`, `--benchmark`).
 - `app/index.html`, `app/static/app.css`, `app/static/app.js` — Zero-build single-page Web UI adhering to strict `Content-Security-Policy` (no inline scripts, styles, or `on*=` attributes).
 
 ---

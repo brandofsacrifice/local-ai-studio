@@ -1,6 +1,6 @@
 # Security Policy & Threat Model
 
-Free, Local & Uncensored AI Studio is a local-first web application that runs an HTTP server bound to `127.0.0.1` (loopback) and drives a local ComfyUI/PyTorch inference worker on your GPU. Because "runs on localhost" does **not** automatically mean "unreachable by untrusted code," this document explicitly states what the application defends against, what is opt-in, and what is out of scope.
+**Graphless** is a local-first web application that runs an HTTP server bound to `127.0.0.1` (loopback) and drives a local ComfyUI/PyTorch inference worker on your GPU. Because "runs on localhost" does **not** automatically mean "unreachable by untrusted code," this document explicitly states what the application defends against, what is opt-in, and what is out of scope.
 
 ---
 
@@ -61,4 +61,4 @@ Free, Local & Uncensored AI Studio is a local-first web application that runs an
 
 ## 2. Reporting a Vulnerability
 
-Please report security issues privately via [GitHub Security Advisories](https://github.com/brandofsacrifice/local-ai-studio/security/advisories/new) rather than opening a public issue, including reproduction steps and affected versions.
+Please report security issues privately via [GitHub Security Advisories](https://github.com/brandofsacrifice/graphless/security/advisories/new) rather than opening a public issue, including reproduction steps and affected versions.

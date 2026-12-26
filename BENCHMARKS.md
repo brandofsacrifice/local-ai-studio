@@ -13,7 +13,7 @@ Every row in this file comes from running the built-in, deterministic benchmark 
 ### Full Reference Run Output (RTX 5080 16 GB)
 
 ```text
-Local AI Studio Benchmark (v0.2.3 • ComfyUI 934c2c68a64a)
+Graphless Benchmark (v0.2.3 • ComfyUI 934c2c68a64a)
 ────────────────────────────────────────────────────────────────────
 OS:                     Windows 11 (AMD64)
 GPU:                    NVIDIA GeForce RTX 5080
@@ -60,5 +60,5 @@ The benchmark runs entirely inside an auto-deleted temporary folder (it never mo
 
 ### 2. Share Your Sanitized Report
 Open **`benchmark-report.md`** (verify you're happy with the sanitized text) and either:
-- Open a **[Hardware Benchmark Report](https://github.com/brandofsacrifice/local-ai-studio/issues/new?template=benchmark_report.yml)** issue on GitHub and paste the file contents, or
+- Open a **[Hardware Benchmark Report](https://github.com/brandofsacrifice/graphless/issues/new?template=benchmark_report.yml)** issue on GitHub and paste the file contents, or
 - Open a Pull Request adding the generated `Ready-to-Paste BENCHMARKS.md Row` line to the table at the top of this file.

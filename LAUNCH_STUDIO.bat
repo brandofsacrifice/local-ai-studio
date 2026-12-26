@@ -2,7 +2,7 @@
 setlocal
 set "PY_EXE=%~dp0engine\ComfyUI\.venv\Scripts\python.exe"
 if not exist "%PY_EXE%" (
-    echo Free ^& Local AI Studio engine is not installed yet!
+    echo Graphless engine is not installed yet!
     echo Run INSTALL_1CLICK.bat first ^(or follow the piece-by-piece instructions in README.md^).
     pause
     exit /b 1

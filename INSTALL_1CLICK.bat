@@ -41,8 +41,8 @@ goto parse_args
 :args_done
 
 echo ============================================================================
-echo   FREE, LOCAL ^& UNCENSORED AI STUDIO - 1-CLICK WINDOWS INSTALLER (RTX / CUDA)
-echo   Image Gen (SDXL) + Pose/Depth ControlNet + Video Gen (Wan 2.2 14B / 5B)
+echo   GRAPHLESS - 1-CLICK WINDOWS INSTALLER (FREE, LOCAL ^& UNCENSORED)
+echo   Image Gen (SDXL / Illustrious) + Pose/Depth ControlNet + Video Gen (Wan 2.2)
 echo ============================================================================
 echo.
 

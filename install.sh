@@ -34,8 +34,8 @@ while [[ $# -gt 0 ]]; do
 done
 
 echo "============================================================================"
-echo "  FREE, LOCAL & UNCENSORED AI STUDIO - LINUX / WSL2 / MACOS INSTALLER"
-echo "  Image Gen (SDXL) + Pose/Depth ControlNet + Video Gen (Wan 2.2 14B / 5B)"
+echo "  GRAPHLESS - LINUX / WSL2 / MACOS INSTALLER (FREE, LOCAL & UNCENSORED)"
+echo "  Image Gen (SDXL / Illustrious) + Pose/Depth ControlNet + Video Gen (Wan 2.2)"
 echo "============================================================================"
 echo
 
