@@ -2,6 +2,13 @@
 
 All notable changes to **Free, Local & Uncensored AI Studio** are documented in this file.
 
+## [0.2.3] - 2026-12-26
+
+### Reproducible Hardware Benchmark Suite (`--benchmark`)
+- Added **`app/benchmark.py`** and CLI flags **`python app/server.py --benchmark`** (`--benchmark-out <path>`, `--benchmark-stages`, `--benchmark-json`, `--include-model-names`) measuring cold & warm SDXL (`864×1152`, 24 steps), CPU DWPose + ControlNet Union ProMax (`864×1152`, 24 steps), Wan 2.2 5B (`480×832`, 49 frames), and Wan 2.2 14B FP8 stage-offload (`480×832`, 81 frames) alongside PyTorch CUDA Peak Allocated/Reserved VRAM and OS-level Peak Process RAM (`PeakWorkingSetSize` / `VmHWM` / `ru_maxrss`).
+- Automatic privacy sanitization strips user home paths, OS usernames, machine hostnames, and custom checkpoint filenames from exported Markdown/JSON benchmark reports.
+- Added **[`BENCHMARKS.md`](BENCHMARKS.md)** with verified end-to-end **NVIDIA GeForce RTX 5080 (16 GB VRAM / 32 GB RAM)** measurements and `.github/ISSUE_TEMPLATE/benchmark_report.yml` for community hardware submissions.
+
 ## [0.2.2] - 2026-12-25
 
 ### Core Fixes (Queue, Prompt Parser & Hardlink Disk Reclamation)

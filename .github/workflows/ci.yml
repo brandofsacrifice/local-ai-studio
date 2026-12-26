@@ -34,7 +34,7 @@ jobs:
         run: ruff check app scripts tests
 
       - name: Compile all Python modules
-        run: python -m py_compile app/config.py app/prompt_parser.py app/diagnostics.py app/preprocessors.py app/worker.py app/server.py scripts/install_engine.py scripts/download_models.py scripts/doctor.py
+        run: python -m py_compile app/config.py app/prompt_parser.py app/diagnostics.py app/benchmark.py app/preprocessors.py app/worker.py app/server.py scripts/install_engine.py scripts/download_models.py scripts/doctor.py
 
       - name: Validate POSIX shell installers
         if: runner.os == 'Linux'

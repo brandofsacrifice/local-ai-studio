@@ -1,11 +1,11 @@
 # Free, Local & Uncensored AI Studio — Image Gen & Video Gen
 
 [![CI](https://github.com/brandofsacrifice/local-ai-studio/actions/workflows/ci.yml/badge.svg)](https://github.com/brandofsacrifice/local-ai-studio/actions/workflows/ci.yml)
-[![Version](https://img.shields.io/badge/version-0.2.2-f5c86b)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-0.2.3-f5c86b)](CHANGELOG.md)
 [![Status](https://img.shields.io/badge/status-active%20early%20release-22c55e)](CHANGELOG.md)
 [![License: GPL-3.0](https://img.shields.io/badge/License-GPLv3-38bdf8.svg)](LICENSE)
 
-> **Project Status:** `v0.2.2` — Active early release (verified on Windows 11 + NVIDIA RTX CUDA and cross-OS Ubuntu/Windows CI).
+> **Project Status:** `v0.2.3` — Active early release (verified on Windows 11 + NVIDIA RTX CUDA and cross-OS Ubuntu/Windows CI).
 
 I originally built this for myself while prototyping an indie game. I wanted a self-sufficient, free setup on my own GPU where I could generate character art until I liked it, lock exact poses from reference pictures, remix details, and animate clips with Wan 2.2 — without burning money on API tokens, hitting cloud content filters, or wiring ComfyUI node graphs. Once the workflow (`Generate → Pose Ref → Remix → Animate → Extend`) actually felt good in a single page, I cleaned it up into an open-source installer so anyone else can run it too.
 
@@ -56,6 +56,14 @@ All weights download directly from Hugging Face (`$0`, no account required; zero
 | **Image + Pose + Remix** | 8–12 GB | `--pack image-only` | **~9.2 GB** | SDXL / Illustrious + ControlNet Union + Img2Img (`~4s/img` on modern RTX) |
 | **12 GB Video Stack** | 12 GB+ | `--pack light` | **~26.1 GB** | Above + Wan 2.2 5B TI2V (`480×832` / `832×480`) |
 | **16 GB Full Stack** | 16 GB+ (32 GB RAM rec.) | `--pack recommended` or `--pack recommended-illustrious` | **~44.7 GB** | Above + Wan 2.2 14B I2V FP8 + LightX2V 4/8-Step with between-stage offload |
+
+> **Verified Benchmark Evidence ([BENCHMARKS.md](BENCHMARKS.md)):** Measured via `python app/server.py --benchmark` on an **RTX 5080 (16 GB VRAM / 32 GB RAM, Windows 11, PyTorch 2.11+cu128)**:
+> - **SDXL / Illustrious (`864×1152`, 24 steps):** `4.36s` warm (`17.11s` cold w/ disk load) • `8.58 GB` peak VRAM
+> - **ControlNet Pose + CPU DWPose (`864×1152`, 24 steps):** `9.66s` • `10.96 GB` peak VRAM
+> - **Wan 2.2 5B TI2V (`480×832`, 49f / 3.1s @ 16fps, 20 steps):** `61.18s` (incl. cold load; `26s` pure sampling) • `11.53 GB` peak VRAM
+> - **Wan 2.2 14B I2V FP8 (`480×832`, 81f / 5.1s @ 16fps, 4 steps + stage-offload):** `171.46s` end-to-end (`85s` pure sampling + disk/RAM stage swaps) • **`11.81 GB` peak allocated VRAM** (`14.17 GB` reserved) • **`22.08 GB` peak process RAM**
+>
+> Run `python app/server.py --benchmark --benchmark-out benchmark-report.md` to benchmark your own GPU and contribute a sanitized report!
 
 <details>
 <summary><strong>Per-pack breakdown, laptop SSD notes &amp; <code>--prune</code> disk cleanup commands</strong></summary>
@@ -115,9 +123,10 @@ uv run --python 3.12 scripts/install_engine.py --cuda auto
 ./engine/ComfyUI/.venv/bin/python scripts/download_models.py --recommend
 ./engine/ComfyUI/.venv/bin/python scripts/download_models.py --pack recommended-illustrious
 
-# 3. Run diagnostics / optional real-inference smoke test, then launch
+# 3. Run diagnostics, smoke test, or full hardware benchmark, then launch
 ./engine/ComfyUI/.venv/bin/python scripts/doctor.py
 ./engine/ComfyUI/.venv/bin/python app/server.py --smoke-test
+./engine/ComfyUI/.venv/bin/python app/server.py --benchmark --benchmark-out benchmark-report.md
 ./engine/ComfyUI/.venv/bin/python app/server.py --open-browser
 ```
 
@@ -167,7 +176,7 @@ Full details are in **[SECURITY.md](SECURITY.md)**. By default the server binds 
 
 ## Known Limitations
 
-- **Wan 2.2 14B 16 GB offload speed & system RAM:** Fitting High-Noise + Low-Noise 14B experts in 16 GB VRAM swaps Stage 1 to host RAM before Stage 2. Expect **~45–65s** (4 steps) or **~80–115s** (8 steps) per 5s `480×832` clip on an RTX 4080/5080, and ensure **32 GB system RAM** (or a Windows System-Managed Pagefile with 25+ GB free disk).
+- **Wan 2.2 14B 16 GB offload speed & system RAM:** Fitting High-Noise + Low-Noise 14B experts inside 16 GB VRAM (`11.81 GB` allocated / `14.17 GB` reserved peak) unloads and swaps 14 GB stage weights through host RAM/SSD between Stage 1 and Stage 2. On an RTX 5080 (16 GB VRAM / 32 GB RAM), an 81-frame (`5.1s`, `480×832`) 4-step clip takes `~85s` of pure GPU sampling and `~150–175s` end-to-end wall-clock including model swaps and VAE decode, peaking around **`22 GB` process RAM** — so **32 GB system RAM** (or a Windows System-Managed Pagefile with 25+ GB free disk) is strongly recommended. (Shorter `49`-frame clips run roughly ~40% faster.)
 - **Initial download size:** `--pack recommended` / `recommended-illustrious` is **~44.7 GB** (~6–15 min on gigabit fiber, ~60–75 min on 100 Mbps broadband; resumable on interrupt).
 - **Long chained video drift (`>15–20s`):** Multi-segment chaining feeds the last RGB frame of segment $N$ into segment $N+1$, so color/detail drift builds up across 6–12 segments; 1–3 segments (`5–15s`) stay sharpest.
 - **8–10 GB VRAM peaks:** Stacking batch counts `4–8` + `ControlNet Union` + `Img2Img Remix` simultaneously can peak around `11–12 GB` VRAM; keep batch size at `1–2` on 8–10 GB GPUs.
@@ -198,10 +207,12 @@ local-ai-studio/
 ├── install.sh / launch.sh                   # Linux / WSL2 / macOS installer & launcher
 ├── engine-manifest.json                     # Pinned ComfyUI commit + model revisions, sizes, SHA-256s & licenses
 ├── requirements-lock.txt / pyproject.toml   # Locked Python packages + Ruff & Pytest config
+├── BENCHMARKS.md                            # Verified GPU/VRAM/RAM benchmarks & contribution guide
 ├── SECURITY.md / CONTRIBUTING.md            # Threat model, module guide & test instructions
 ├── CHANGELOG.md / LICENSE                   # Release history & GNU GPL-3.0
 ├── app/
-│   ├── server.py                            # HTTP server, strict CSP, auth, /api/job, --self-test & --smoke-test
+│   ├── server.py                            # HTTP server, strict CSP, auth, /api/job, --self-test & --benchmark
+│   ├── benchmark.py                         # Reproducible sanitized GPU/VRAM/RAM benchmark harness
 │   ├── config.py                            # Manifest/settings, external model library resolver & runtime licenses
 │   ├── prompt_parser.py                     # Natural-language parser + literal Raw mode
 │   ├── diagnostics.py                       # Doctor checks & actionable error translator

@@ -964,6 +964,33 @@ def main() -> None:
     parser.add_argument("--doctor", action="store_true", help="Run environment & model diagnostics report and exit.")
     parser.add_argument("--self-test", action="store_true", help="Run health, model-integrity, and HTTP security self-test and exit.")
     parser.add_argument("--smoke-test", action="store_true", help="Run --self-test plus a real 8-step 512x512 GPU image generation check.")
+    parser.add_argument(
+        "--benchmark",
+        action="store_true",
+        help="Run reproducible GPU & VRAM/RAM benchmark across installed packs (SDXL, ControlNet, Wan 5B, Wan 14B) and exit.",
+    )
+    parser.add_argument(
+        "--benchmark-stages",
+        type=str,
+        default="all",
+        help="Comma-separated benchmark stages to run: all (default), image, controlnet, wan5b, wan14b.",
+    )
+    parser.add_argument(
+        "--benchmark-out",
+        type=str,
+        default="",
+        help="Write sanitized Markdown (or .json) benchmark report to this file path for sharing/contributing.",
+    )
+    parser.add_argument(
+        "--benchmark-json",
+        action="store_true",
+        help="Print sanitized JSON benchmark output to stdout in addition to the summary table.",
+    )
+    parser.add_argument(
+        "--include-model-names",
+        action="store_true",
+        help="Include exact custom user checkpoint filenames in benchmark output (redacted to generic label by default).",
+    )
     args = parser.parse_args()
 
     if args.extra_models_dir:
@@ -977,6 +1004,31 @@ def main() -> None:
         diag = collect_diagnostics(port=args.port)
         print(format_doctor_report(diag), flush=True)
         sys.exit(1 if diag["overall"] == "error" else 0)
+
+    if args.benchmark:
+        from benchmark import (
+            format_benchmark_console,
+            format_benchmark_json,
+            format_benchmark_markdown,
+            run_benchmark,
+        )
+
+        try:
+            rep = run_benchmark(stages_csv=args.benchmark_stages, include_model_names=args.include_model_names)
+        except ValueError as exc:
+            print(f"[Benchmark] ERROR: {exc}", flush=True)
+            sys.exit(2)
+        print("\n" + format_benchmark_console(rep) + "\n", flush=True)
+        if args.benchmark_json:
+            print(format_benchmark_json(rep), flush=True)
+        if args.benchmark_out:
+            out_p = Path(args.benchmark_out).expanduser().resolve()
+            out_p.parent.mkdir(parents=True, exist_ok=True)
+            content = format_benchmark_json(rep) if out_p.suffix.lower() == ".json" else format_benchmark_markdown(rep)
+            out_p.write_text(content, encoding="utf-8")
+            print(f"[Benchmark] Saved sanitized report -> {out_p}", flush=True)
+        any_err = any(st.get("status") == "error" for st in rep["stages"].values())
+        sys.exit(1 if any_err else 0)
 
     if args.smoke_test:
         sys.exit(run_smoke_test())

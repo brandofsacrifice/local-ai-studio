@@ -11,6 +11,7 @@ sys.path.insert(0, str(REPO_ROOT / "app"))
 sys.path.insert(0, str(REPO_ROOT / "scripts"))
 
 import config  # noqa: E402
+import benchmark  # noqa: E402
 import diagnostics  # noqa: E402
 import download_models  # noqa: E402
 
@@ -217,6 +218,86 @@ class SupplyChainAndDiagnosticsTests(unittest.TestCase):
             self.assertEqual(res_ext["reclaimed_bytes"], 4096)  # shared_umt5 freed completely
             self.assertEqual(res_ext["still_linked_bytes"], 2048)  # wan_5b still held by ext_link
             self.assertTrue(ext_link.is_file())
+
+    def test_benchmark_sanitization_and_report_formatters(self):
+        self.assertEqual(benchmark.parse_requested_stages("all"), ["image", "controlnet", "wan5b", "wan14b"])
+        self.assertEqual(benchmark.parse_requested_stages("image,wan14b"), ["image", "wan14b"])
+        with self.assertRaises(ValueError):
+            benchmark.parse_requested_stages("invalid_stage")
+
+        # Verify PII/path sanitizer strips home paths, Windows/Linux user dirs, and custom checkpoint filenames
+        dirty = f"Loaded from {Path.home()}\\secret\\model.safetensors and /home/alice/models and C:\\Users\\AliceDev\\test"
+        cleaned = benchmark.sanitize_benchmark_text(dirty)
+        self.assertNotIn(str(Path.home()), cleaned)
+        self.assertNotIn("AliceDev", cleaned)
+        self.assertNotIn("/home/alice", cleaned)
+
+        self.assertEqual(
+            benchmark.describe_checkpoint_publicly("Illustrious-XL-v0.1.safetensors", include_names=False),
+            "Illustrious-XL-v0.1.safetensors",
+        )
+        redacted_ckpt = benchmark.describe_checkpoint_publicly("my_private_custom_merge.safetensors", include_names=False)
+        self.assertNotIn("my_private_custom_merge", redacted_ckpt)
+
+        cur_rss, peak_rss = benchmark.get_process_memory_gb()
+        self.assertGreater(peak_rss, 0.005, "Expected non-zero process peak RSS on active OS")
+        self.assertGreaterEqual(peak_rss, cur_rss)
+
+        fake_report = {
+            "system": {
+                "studio_version": "0.2.3",
+                "comfyui_commit": "934c2c68a64a",
+                "timestamp_utc": "2026-12-26T00:00:00Z",
+                "os": "Windows 11 (AMD64)",
+                "python": "3.12.16",
+                "gpu": "NVIDIA GeForce RTX 5080",
+                "vram_gb": 15.9,
+                "system_ram_gb": 63.9,
+                "pytorch": "2.11.0+cu128",
+                "cuda": "12.8 (Driver 13.3)",
+            },
+            "stages": {
+                "image": {
+                    "status": "ok",
+                    "checkpoint": "Custom SDXL/Illustrious checkpoint (.safetensors, 6.5 GB)",
+                    "resolution": "864x1152",
+                    "steps": 24,
+                    "sampler": "euler_a",
+                    "cold_sec": 14.2,
+                    "warm_sec": 3.6,
+                    "peak_alloc_vram_gb": 7.4,
+                    "peak_reserved_vram_gb": 8.1,
+                    "peak_ram_gb": 4.2,
+                },
+                "controlnet": {"status": "skipped", "reason": "not installed"},
+                "wan5b": {"status": "skipped", "reason": "not installed"},
+                "wan14b": {
+                    "status": "ok",
+                    "resolution": "480x832",
+                    "frames": 81,
+                    "fps": 16,
+                    "steps": 4,
+                    "elapsed_sec": 54.1,
+                    "peak_alloc_vram_gb": 14.8,
+                    "peak_reserved_vram_gb": 15.3,
+                    "peak_ram_gb": 18.5,
+                },
+            },
+            "summary": {
+                "peak_alloc_vram_gb": 14.8,
+                "peak_reserved_vram_gb": 15.3,
+                "peak_driver_vram_gb": 15.6,
+                "peak_ram_gb": 18.5,
+                "total_time_sec": 71.9,
+            },
+        }
+        console_txt = benchmark.format_benchmark_console(fake_report)
+        self.assertIn("Local AI Studio Benchmark", console_txt)
+        self.assertIn("3.60s warm / 14.20s cold", console_txt)
+        self.assertIn("54.10s", console_txt)
+        md_txt = benchmark.format_benchmark_markdown(fake_report)
+        self.assertIn("Ready-to-Paste `BENCHMARKS.md` Row", md_txt)
+        self.assertIn("| NVIDIA GeForce RTX 5080 |", md_txt)
 
 
 if __name__ == "__main__":

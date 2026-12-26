@@ -1,0 +1,31 @@
+name: Hardware Benchmark Report
+description: Share a sanitized `python app/server.py --benchmark` report for BENCHMARKS.md
+title: "[Benchmark]: <Your GPU Model + VRAM>"
+labels: ["benchmark"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for contributing real-world GPU numbers to [`BENCHMARKS.md`](../../blob/main/BENCHMARKS.md)!
+        The built-in `--benchmark` command runs in an isolated temp folder and automatically strips local usernames, hostnames, and home directory paths.
+
+  - type: textarea
+    id: benchmark-report
+    attributes:
+      label: Sanitized Benchmark Report (`--benchmark-out benchmark-report.md`)
+      description: |
+        Run:
+        - **Windows:** `.\engine\ComfyUI\.venv\Scripts\python.exe app/server.py --benchmark --benchmark-out benchmark-report.md`
+        - **Linux / WSL2 / macOS:** `./engine/ComfyUI/.venv/bin/python app/server.py --benchmark --benchmark-out benchmark-report.md`
+        Then paste the contents of `benchmark-report.md` below.
+      render: markdown
+    validations:
+      required: true
+
+  - type: input
+    id: notes
+    attributes:
+      label: Optional Hardware Notes (e.g., Laptop vs Desktop TGP, PCIe / Power Limit, WSL2)
+      placeholder: "Desktop RTX 4070 Super (220W stock), Windows 11 24H2"
+    validations:
+      required: false
