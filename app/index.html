@@ -12,7 +12,7 @@
   <div class="brand">FREE, LOCAL &amp; UNCENSORED AI STUDIO &nbsp;•&nbsp; Image Gen, ControlNet Pose &amp; Wan 2.2 Video Gen</div>
   <div class="header-right">
     <button type="button" class="header-btn secondary" id="btnDoctor">Doctor</button>
-    <button type="button" class="header-btn" id="btnLicenses">Licenses • v0.2.1</button>
+    <button type="button" class="header-btn" id="btnLicenses">Licenses • v0.2.2</button>
     <div class="gpu-pill" id="gpuPill">Connecting to local GPU...</div>
   </div>
 </header>
@@ -115,7 +115,7 @@
             <option value="photoreal">Photorealistic / Cinematic</option>
             <option value="scenery">Anime Scenery / Background</option>
             <option value="sprite">Game Character Sprite</option>
-            <option value="raw">Raw Prompt (No Auto-Tags)</option>
+            <option value="raw">Raw Prompt (Literal — Zero Rewriting)</option>
           </select>
         </div>
         <div class="field">
@@ -210,6 +210,17 @@
         <div class="pro-stack">
           <div id="compiledPreview" class="compiled-box"></div>
           <input id="negInput" type="text" placeholder="Optional custom negative prompt (leave blank for smart preset default)" />
+          <label class="check-row" for="embedRecipeCheck">
+            <input id="embedRecipeCheck" type="checkbox" checked />
+            <span>Embed prompt &amp; seed recipe inside PNG (uncheck for metadata-free clean export when sharing publicly)</span>
+          </label>
+          <div class="folder-bar extra-lib-bar">
+            <label for="extraModelsInput">External Models (ComfyUI / Forge):</label>
+            <input id="extraModelsInput" type="text" placeholder="Optional: link an existing ComfyUI, Forge, or checkpoints/LoRAs folder..." />
+            <button type="button" class="secondary btn-compact" id="btnBrowseExtraModels">Browse...</button>
+            <button type="button" class="btn-compact" id="btnSaveExtraModels">Link Models</button>
+            <button type="button" class="btn-compact" id="btnClearExtraModels">Clear</button>
+          </div>
         </div>
       </details>
     </div>

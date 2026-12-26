@@ -10,6 +10,7 @@ let selectedRemixImagePath = '';
 let selectedRemixImageB64 = '';
 let lastGallerySig = '';
 let lastFolderSynced = '';
+let lastExtraModelsSynced = null;
 let lastCkptSig = '';
 let lastLoraSig = '';
 let statusInFlight = false;
@@ -124,6 +125,50 @@ async function openFolder() {
   await fetch('/api/open-folder', {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}'
   });
+}
+
+async function browseExtraModels() {
+  const res = await fetch('/api/pick-extra-models', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}'
+  });
+  const data = await res.json();
+  if (!data.ok) {
+    setImgStatus(data.error || 'Could not link external model library', true);
+    return;
+  }
+  if (!data.cancelled) {
+    document.getElementById('extraModelsInput').value = data.extra_model_dir || '';
+    lastExtraModelsSynced = data.extra_model_dir || '';
+    lastCkptSig = '';
+    lastLoraSig = '';
+    setImgStatus(`Linked external model library (${(data.checkpoints || []).length} checkpoint(s), ${(data.loras || []).length} LoRA(s) available).`);
+    refreshStatus();
+  }
+}
+
+async function saveExtraModelsManual(clearIt = false) {
+  const input = document.getElementById('extraModelsInput');
+  const extra_model_dir = clearIt ? '' : (input ? input.value.trim() : '');
+  const res = await fetch('/api/set-extra-models', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ extra_model_dir })
+  });
+  const data = await res.json();
+  if (data.ok) {
+    if (input) input.value = data.extra_model_dir || '';
+    lastExtraModelsSynced = data.extra_model_dir || '';
+    lastCkptSig = '';
+    lastLoraSig = '';
+    setImgStatus(
+      data.extra_model_dir
+        ? `Linked external model library (${(data.checkpoints || []).length} checkpoint(s), ${(data.loras || []).length} LoRA(s)).`
+        : 'Cleared external model library link.'
+    );
+    refreshStatus();
+  } else {
+    setImgStatus(data.error || 'Could not link external model folder', true);
+  }
 }
 
 function updateRemixBadge() {
@@ -242,7 +287,8 @@ async function generateImages() {
       steps: parseInt(document.getElementById('stepsInput').value || '24', 10),
       cfg: parseFloat(document.getElementById('cfgInput').value || '6.0'),
       sampler_preset: document.getElementById('samplerSelect').value || 'euler_a',
-      negative_prompt: document.getElementById('negInput').value.trim()
+      negative_prompt: document.getElementById('negInput').value.trim(),
+      embed_recipe: document.getElementById('embedRecipeCheck') ? document.getElementById('embedRecipeCheck').checked : true
     };
     if (selectedRemixImagePath || selectedRemixImageB64) {
       payload.remix_image_path = selectedRemixImagePath;
@@ -842,6 +888,12 @@ async function refreshStatus() {
       folderInput.value = data.output_dir;
       lastFolderSynced = data.output_dir;
     }
+    const extraInput = document.getElementById('extraModelsInput');
+    const extraVal = data.extra_model_dir || '';
+    if (extraInput && document.activeElement !== extraInput && lastExtraModelsSynced !== extraVal) {
+      extraInput.value = extraVal;
+      lastExtraModelsSynced = extraVal;
+    }
     const hasActive = renderJobs(data.jobs);
     if (hasActive) nextDelay = 850;
     renderGallery(data.gallery);
@@ -861,6 +913,9 @@ function wireEvents() {
   document.getElementById('btnBrowseFolder').addEventListener('click', browseFolder);
   document.getElementById('btnSaveFolder').addEventListener('click', saveFolderManual);
   document.getElementById('btnOpenFolder').addEventListener('click', openFolder);
+  document.getElementById('btnBrowseExtraModels').addEventListener('click', browseExtraModels);
+  document.getElementById('btnSaveExtraModels').addEventListener('click', () => saveExtraModelsManual(false));
+  document.getElementById('btnClearExtraModels').addEventListener('click', () => saveExtraModelsManual(true));
   document.getElementById('btnDoctor').addEventListener('click', openDoctorModal);
   document.getElementById('btnBannerDoctor').addEventListener('click', openDoctorModal);
   document.getElementById('btnLicenses').addEventListener('click', openLicensesModal);

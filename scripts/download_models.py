@@ -1,18 +1,22 @@
 """
-Reproducible & Auditable Model Pack Downloader & Disk Pruner for Free, Local & Uncensored AI Studio.
+Reproducible & Auditable Model Pack Downloader, Hardware Advisor & Disk Pruner for Free, Local & Uncensored AI Studio.
 - Reads exact pinned Hugging Face commit `revision` SHAs, `size_bytes`, `sha256` digests, and licenses from `engine-manifest.json`
 - Verifies exact byte length + `.safetensors` binary tensor-offset headers in <1ms on quick checks
 - Verifies full cryptographic SHA-256 digests on every download and whenever `--verify --checksum` is run
-- Hardlinks cached HF blobs when on the same volume (saving up to ~44 GB of duplicate SSD usage)
-- Supports `--prune <pack|all|hf-cache>` to cleanly delete managed pack weights AND their hardlinked Hugging Face cache blobs
-  (while never deleting user-added custom checkpoints or custom LoRAs)
+- Hardlinks cached HF blobs when on the same volume (saving up to ~44.7 GB of duplicate SSD usage)
+- Supports `--recommend` / `--recommend-choice` to pick safe hardware-matched installer defaults from GPU VRAM, RAM & free disk
+- Supports `--prune <pack|all|hf-cache>` with per-file HF snapshot/blob pruning and OS hardlink (`st_nlink`) accounting
+  so shared repositories (e.g. Wan 2.2 5B + 14B) free exact disk blocks without touching custom user checkpoints or LoRAs
 """
 import argparse
+import ctypes
 import hashlib
 import json
 import os
+import re
 import shutil
 import struct
+import subprocess
 import sys
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Set, Tuple
@@ -145,17 +149,125 @@ def _place_from_cache_atomic(cached_path: Path, dst: Path) -> str:
     return method
 
 
-def _dir_bytes(path: Path) -> int:
-    total = 0
-    if not path.exists():
-        return 0
-    for p in path.rglob("*"):
-        if p.is_file() and not p.is_symlink():
+def _detect_system_ram_gb() -> float:
+    if os.name == "nt":
+        try:
+            class MEMORYSTATUSEX(ctypes.Structure):
+                _fields_ = [
+                    ("dwLength", ctypes.c_ulong),
+                    ("dwMemoryLoad", ctypes.c_ulong),
+                    ("ullTotalPhys", ctypes.c_ulonglong),
+                    ("ullAvailPhys", ctypes.c_ulonglong),
+                    ("ullTotalPageFile", ctypes.c_ulonglong),
+                    ("ullAvailPageFile", ctypes.c_ulonglong),
+                    ("ullTotalVirtual", ctypes.c_ulonglong),
+                    ("ullAvailVirtual", ctypes.c_ulonglong),
+                    ("ullAvailExtendedVirtual", ctypes.c_ulonglong),
+                ]
+
+            stat = MEMORYSTATUSEX()
+            stat.dwLength = ctypes.sizeof(stat)
+            if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(stat)):
+                return stat.ullTotalPhys / (1024**3)
+        except Exception:
+            pass
+    elif Path("/proc/meminfo").is_file():
+        try:
+            txt = Path("/proc/meminfo").read_text(encoding="utf-8", errors="ignore")
+            m = re.search(r"MemTotal:\s+(\d+)\s+kB", txt)
+            if m:
+                return int(m.group(1)) / (1024**2)
+        except Exception:
+            pass
+    elif sys.platform == "darwin":
+        try:
+            out = subprocess.check_output(["sysctl", "-n", "hw.memsize"], text=True, timeout=3).strip()
+            return int(out) / (1024**3)
+        except Exception:
+            pass
+    return 0.0
+
+
+def detect_hardware_recommendation(repo_root: Path = REPO_ROOT) -> Dict[str, Any]:
+    """Inspect GPU VRAM, system RAM, and free disk space to suggest a safe default installer pack."""
+    gpu_name = "CPU / Unknown"
+    vram_gb = 0.0
+    backend = "cpu"
+
+    try:
+        import torch
+
+        if torch.cuda.is_available():
+            gpu_name = torch.cuda.get_device_name(0)
+            vram_gb = torch.cuda.get_device_properties(0).total_memory / (1024**3)
+            backend = "cuda"
+        elif hasattr(torch.backends, "mps") and torch.backends.mps.is_available():
+            gpu_name = "Apple Silicon (MPS)"
+            backend = "mps"
+    except Exception:
+        pass
+
+    if backend == "cpu":
+        nvsmi = shutil.which("nvidia-smi")
+        if nvsmi:
             try:
-                total += p.stat().st_size
-            except OSError:
+                out = subprocess.check_output(
+                    [nvsmi, "--query-gpu=name,memory.total", "--format=csv,noheader,nounits"],
+                    text=True,
+                    timeout=5,
+                ).strip().splitlines()
+                if out:
+                    parts = [x.strip() for x in out[0].split(",")]
+                    if len(parts) >= 2:
+                        gpu_name = parts[0]
+                        vram_gb = float(parts[1]) / 1024.0
+                        backend = "cuda"
+            except Exception:
                 pass
-    return total
+
+    ram_gb = _detect_system_ram_gb()
+    try:
+        free_disk_gb = shutil.disk_usage(str(repo_root)).free / (1024**3)
+    except Exception:
+        free_disk_gb = 100.0
+
+    if backend == "cuda" and vram_gb >= 15.0 and free_disk_gb >= 55.0:
+        choice = "1"
+        pack = "recommended"
+        reason = "16 GB+ VRAM & 55 GB+ free disk -> Full SDXL + ControlNet + Wan 2.2 14B (~44.7 GB; or pick [2] for Illustrious-XL)"
+    elif backend == "cuda" and vram_gb >= 11.0 and free_disk_gb >= 32.0:
+        choice = "4"
+        pack = "light"
+        reason = f"{vram_gb:.1f} GB VRAM / {free_disk_gb:.0f} GB free disk -> Lightweight SDXL + ControlNet + Wan 2.2 5B (~26.1 GB)"
+    elif (backend == "mps" or (backend == "cuda" and vram_gb >= 6.0)) and free_disk_gb >= 13.0:
+        choice = "5"
+        pack = "image-only"
+        reason = f"{gpu_name} ({vram_gb:.1f} GB VRAM) -> Image + ControlNet Only (~9.2 GB, skips heavy video models)"
+    else:
+        choice = "6"
+        pack = "skip"
+        reason = f"Limited VRAM ({vram_gb:.1f} GB) or disk ({free_disk_gb:.1f} GB free) -> Defaulting to Skip so 44.7 GB isn't downloaded accidentally"
+
+    return {
+        "gpu_name": gpu_name,
+        "backend": backend,
+        "vram_gb": round(vram_gb, 1),
+        "ram_gb": round(ram_gb, 1),
+        "free_disk_gb": round(free_disk_gb, 1),
+        "choice": choice,
+        "pack": pack,
+        "reason": reason,
+    }
+
+
+def _snapshots_have_remaining_files(cdir: Path, deleted_paths: Set[Path]) -> bool:
+    snaps = cdir / "snapshots"
+    if not snaps.is_dir():
+        return False
+    for p in snaps.rglob("*"):
+        if (p.is_file() or p.is_symlink()) and p not in deleted_paths:
+            return True
+    return False
 
 
 def prune_packs(
@@ -166,8 +278,9 @@ def prune_packs(
     dry_run: bool = False,
 ) -> Dict[str, Any]:
     """
-    Remove manifest-managed model pack files and their corresponding Hugging Face cache directories
-    so hardlinked blobs actually free disk space. Never touches user-supplied custom checkpoints or LoRAs.
+    Remove manifest-managed model pack files and their exact per-file Hugging Face snapshot symlinks + blobs.
+    Uses OS inode hardlink accounting (`st_nlink`) so shared repositories (such as Wan 2.2 5B + 14B) free
+    exact disk blocks and report confirmed vs still-linked bytes accurately. Never deletes custom user models.
     """
     hub_dir = hf_cache_dir if hf_cache_dir is not None else default_hf_hub_cache()
     packs = manifest.get("packs", {})
@@ -175,92 +288,212 @@ def prune_packs(
 
     prune_all = "all" in targets
     prune_cache_only = targets == ["hf-cache"]
+    include_hf_sweep = ("hf-cache" in targets) or prune_all
     selected_packs: Set[str] = set(packs.keys()) if prune_all else {t for t in targets if t in packs}
 
-    # Determine files still needed by packs NOT being pruned (e.g. shared UMT5 between video-5b and video-14b)
     kept_locals: Set[str] = set()
+    kept_remotes: Set[Tuple[str, str]] = set()
     kept_repos: Set[str] = set()
     if not prune_all and not prune_cache_only:
+        selected_locals = {
+            f["local"] for sp in selected_packs for f in packs[sp].get("files", [])
+        }
         for pid, pinfo in packs.items():
             if pid in selected_packs:
                 continue
-            for f in pinfo.get("files", []):
+            pfiles = pinfo.get("files", [])
+            exclusive = [f for f in pfiles if f["local"] not in selected_locals]
+            # Another pack only retains shared files if that other pack actually has its own weights installed
+            if not exclusive or not any((models_dir / f["local"]).is_file() for f in exclusive):
+                continue
+            for f in pfiles:
                 dst = models_dir / f["local"]
                 if dst.is_file():
                     kept_locals.add(f["local"])
+                    kept_remotes.add((f["repo"], f["remote"]))
                     kept_repos.add(f["repo"])
             tf_ref = pinfo.get("transformers_ref")
             if tf_ref and tf_ref in tf_models:
                 kept_repos.add(tf_models[tf_ref]["repo"])
 
+    scheduled_regular_files: List[Path] = []
+    scheduled_symlinks: List[Path] = []
+    scheduled_set: Set[Path] = set()
     removed_files: List[str] = []
-    removed_caches: List[str] = []
-    reclaimed_est_bytes = 0
-    seen_inodes: Set[Tuple[int, int]] = set()
+    removed_caches: Set[str] = set()
+    touched_repo_dirs: Dict[str, Path] = {}
 
-    def _account_file(fp: Path) -> None:
-        nonlocal reclaimed_est_bytes
-        try:
-            st = fp.stat()
-            key = (int(st.st_dev), int(st.st_ino))
-            if st.st_ino == 0 or key not in seen_inodes:
-                if st.st_ino != 0:
-                    seen_inodes.add(key)
-                reclaimed_est_bytes += int(st.st_size)
-        except OSError:
-            pass
+    def _schedule_path(fp: Path) -> None:
+        if fp in scheduled_set:
+            return
+        if fp.is_symlink():
+            scheduled_set.add(fp)
+            scheduled_symlinks.append(fp)
+        elif fp.is_file():
+            scheduled_set.add(fp)
+            scheduled_regular_files.append(fp)
 
-    target_repos: Set[str] = set()
     for pid in sorted(selected_packs):
         pinfo = packs[pid]
         for f in pinfo.get("files", []):
             loc = f["local"]
-            target_repos.add(f["repo"])
-            if loc in kept_locals:
-                print(f"  [KEEP] {loc} (still used by another installed pack)", flush=True)
+            repo_id = f["repo"]
+            remote_rel = f["remote"]
+            cdir = hub_dir / ("models--" + repo_id.replace("/", "--"))
+
+            if loc in kept_locals or (repo_id, remote_rel) in kept_remotes:
+                print(f"  [KEEP] {loc} (shared with another installed pack)", flush=True)
                 continue
+
             dst = models_dir / loc
+            dst_inode: Optional[Tuple[int, int]] = None
             if dst.is_file():
-                _account_file(dst)
+                try:
+                    st_dst = dst.stat()
+                    if st_dst.st_ino != 0:
+                        dst_inode = (int(st_dst.st_dev), int(st_dst.st_ino))
+                except OSError:
+                    pass
+                _schedule_path(dst)
                 removed_files.append(loc)
-                if dry_run:
-                    print(f"  [DRY-RUN] Would remove {dst}", flush=True)
-                else:
-                    dst.unlink()
-                    print(f"  [REMOVED] {dst}", flush=True)
+
+            if cdir.is_dir():
+                touched_repo_dirs[repo_id] = cdir
+                snaps_dir = cdir / "snapshots"
+                matched_cache = False
+                if snaps_dir.is_dir():
+                    for rev_dir in snaps_dir.iterdir():
+                        if not rev_dir.is_dir():
+                            continue
+                        snap_entry = rev_dir / remote_rel
+                        if snap_entry.is_symlink() or snap_entry.is_file():
+                            matched_cache = True
+                            if snap_entry.is_symlink():
+                                target_blob = (snap_entry.parent / os.readlink(snap_entry)).resolve()
+                                if target_blob.is_file():
+                                    _schedule_path(target_blob)
+                            _schedule_path(snap_entry)
+
+                # Also match hardlinked blob directly by OS inode even if snapshot symlink is absent
+                blobs_dir = cdir / "blobs"
+                if dst_inode is not None and blobs_dir.is_dir():
+                    for blob_fp in blobs_dir.iterdir():
+                        if not blob_fp.is_file() or blob_fp.is_symlink():
+                            continue
+                        try:
+                            st_b = blob_fp.stat()
+                            if (int(st_b.st_dev), int(st_b.st_ino)) == dst_inode:
+                                _schedule_path(blob_fp)
+                                matched_cache = True
+                        except OSError:
+                            pass
+
+                # If no other installed pack uses this repo and no foreign snapshots exist, sweep repo cache blobs
+                if repo_id not in kept_repos and not _snapshots_have_remaining_files(cdir, scheduled_set):
+                    for p in cdir.rglob("*"):
+                        if p.is_symlink() or p.is_file():
+                            _schedule_path(p)
+                            matched_cache = True
+
+                if matched_cache:
+                    removed_caches.add(repo_id)
+
         tf_ref = pinfo.get("transformers_ref")
         if tf_ref and tf_ref in tf_models:
-            target_repos.add(tf_models[tf_ref]["repo"])
+            tf_repo = tf_models[tf_ref]["repo"]
+            if tf_repo not in kept_repos:
+                tf_cdir = hub_dir / ("models--" + tf_repo.replace("/", "--"))
+                if tf_cdir.is_dir():
+                    touched_repo_dirs[tf_repo] = tf_cdir
+                    for p in tf_cdir.rglob("*"):
+                        if p.is_symlink() or p.is_file():
+                            _schedule_path(p)
+                    removed_caches.add(tf_repo)
 
-    if "hf-cache" in targets or prune_all:
-        for pinfo in packs.values():
-            for f in pinfo.get("files", []):
-                target_repos.add(f["repo"])
-        for tf_cfg in tf_models.values():
-            target_repos.add(tf_cfg["repo"])
+    if include_hf_sweep:
+        all_manifest_repos = {f["repo"] for p in packs.values() for f in p.get("files", [])}
+        all_manifest_repos.update(tf["repo"] for tf in tf_models.values())
+        for repo_id in sorted(all_manifest_repos):
+            if repo_id in kept_repos and not prune_cache_only and not prune_all:
+                continue
+            cdir = hub_dir / ("models--" + repo_id.replace("/", "--"))
+            if cdir.is_dir():
+                touched_repo_dirs[repo_id] = cdir
+                for p in cdir.rglob("*"):
+                    if p.is_symlink() or p.is_file():
+                        _schedule_path(p)
+                removed_caches.add(repo_id)
 
-    for repo_id in sorted(target_repos):
-        if repo_id in kept_repos and "hf-cache" not in targets and not prune_all:
+    # Hardlink-accurate disk reclamation accounting:
+    # An inode only frees physical blocks when ALL its OS links (`st_nlink`) are scheduled for removal.
+    inode_groups: Dict[Tuple[int, int], Tuple[int, int, int]] = {}  # key -> (size, st_nlink, scheduled_count)
+    zero_ino_bytes = 0
+    for fp in scheduled_regular_files:
+        try:
+            st = fp.stat()
+        except OSError:
             continue
-        cdir = hub_dir / ("models--" + repo_id.replace("/", "--"))
-        if cdir.is_dir():
-            for p in cdir.rglob("*"):
-                if p.is_file() and not p.is_symlink():
-                    _account_file(p)
-            removed_caches.append(repo_id)
-            if dry_run:
-                print(f"  [DRY-RUN] Would prune HF cache {cdir}", flush=True)
-            else:
-                shutil.rmtree(cdir)
-                print(f"  [PRUNED CACHE] {cdir}", flush=True)
+        if st.st_ino == 0:
+            zero_ino_bytes += int(st.st_size)
+        else:
+            key = (int(st.st_dev), int(st.st_ino))
+            prev = inode_groups.get(key)
+            cnt = (prev[2] + 1) if prev else 1
+            inode_groups[key] = (int(st.st_size), max(1, int(st.st_nlink)), cnt)
 
-    gb = reclaimed_est_bytes / (1024**3)
-    verb = "Would reclaim" if dry_run else "Reclaimed"
-    print(f"\n[PRUNE] {verb} ~{gb:.2f} GB ({len(removed_files)} model file(s), {len(removed_caches)} HF cache repo(s)).", flush=True)
+    confirmed_bytes = zero_ino_bytes
+    still_linked_bytes = 0
+    for size, total_nlink, del_count in inode_groups.values():
+        if del_count >= total_nlink:
+            confirmed_bytes += size
+        else:
+            still_linked_bytes += size
+
+    for sym in scheduled_symlinks:
+        if dry_run:
+            print(f"  [DRY-RUN] Would remove cache link {sym}", flush=True)
+        else:
+            sym.unlink(missing_ok=True)
+
+    for fp in scheduled_regular_files:
+        if dry_run:
+            print(f"  [DRY-RUN] Would remove {fp}", flush=True)
+        else:
+            fp.unlink(missing_ok=True)
+            print(f"  [REMOVED] {fp}", flush=True)
+
+    if not dry_run:
+        for repo_id, cdir in sorted(touched_repo_dirs.items()):
+            if not cdir.is_dir():
+                continue
+            remaining = [p for p in cdir.rglob("*") if (p.is_file() or p.is_symlink()) and p.name not in {".no_exist"}]
+            # Keep repo folder if active blobs/snapshots remain; delete empty repo cache dir otherwise
+            has_blobs_or_snaps = any(
+                (p.is_file() or p.is_symlink())
+                for sub in ("blobs", "snapshots")
+                if (cdir / sub).is_dir()
+                for p in (cdir / sub).rglob("*")
+            )
+            if not has_blobs_or_snaps or not remaining:
+                shutil.rmtree(cdir, ignore_errors=True)
+                print(f"  [PRUNED CACHE DIR] {cdir}", flush=True)
+
+    gb = confirmed_bytes / (1024**3)
+    verb = "Would reclaim" if dry_run else "Confirmed reclaimed"
+    note = (
+        f" (plus ~{still_linked_bytes / (1024**3):.2f} GB unlinked from Studio but still hardlinked elsewhere)"
+        if still_linked_bytes > 0
+        else ""
+    )
+    print(
+        f"\n[PRUNE] {verb} ~{gb:.2f} GB{note} ({len(removed_files)} model file(s), {len(removed_caches)} HF cache repo(s)).",
+        flush=True,
+    )
     return {
         "removed_files": removed_files,
-        "removed_caches": removed_caches,
-        "reclaimed_bytes": reclaimed_est_bytes,
+        "removed_caches": sorted(removed_caches),
+        "reclaimed_bytes": confirmed_bytes,
+        "still_linked_bytes": still_linked_bytes,
     }
 
 
@@ -387,10 +620,12 @@ def install_pack(pack_id: str, manifest: Dict[str, Any], force: bool = False) ->
 def main() -> None:
     manifest = load_manifest()
     pack_keys = list(manifest["packs"].keys())
-    parser = argparse.ArgumentParser(description="Download, verify, or prune pinned model packs for Local AI Studio.")
+    parser = argparse.ArgumentParser(description="Download, verify, recommend, or prune pinned model packs for Local AI Studio.")
     parser.add_argument("--list", action="store_true", help="Show installed vs missing model packs.")
     parser.add_argument("--verify", action="store_true", help="Verify installed model files against engine-manifest.json.")
     parser.add_argument("--checksum", action="store_true", help="Also compute full SHA-256 digests on installed files during --verify.")
+    parser.add_argument("--recommend", action="store_true", help="Print detected GPU/VRAM/disk summary and recommended pack.")
+    parser.add_argument("--recommend-choice", action="store_true", help="Print only the recommended menu number [1-6] for installers.")
     parser.add_argument(
         "--pack",
         action="append",
@@ -406,6 +641,21 @@ def main() -> None:
     parser.add_argument("--dry-run", action="store_true", help="Show what --prune would remove without deleting files.")
     parser.add_argument("--force", action="store_true", help="Re-download even if valid files already exist.")
     args = parser.parse_args()
+
+    if args.recommend_choice:
+        rec = detect_hardware_recommendation()
+        print(rec["choice"], flush=True)
+        return
+
+    if args.recommend:
+        rec = detect_hardware_recommendation()
+        ram_part = f" | System RAM: {rec['ram_gb']:.0f} GB" if rec["ram_gb"] > 0 else ""
+        print(
+            f"  Detected Hardware : {rec['gpu_name']} ({rec['vram_gb']:.1f} GB VRAM){ram_part} | Free Disk: {rec['free_disk_gb']:.1f} GB\n"
+            f"  Suggested Default : [{rec['choice']}] {rec['reason']}",
+            flush=True,
+        )
+        return
 
     if args.prune:
         prune_packs(args.prune, manifest, dry_run=args.dry_run)

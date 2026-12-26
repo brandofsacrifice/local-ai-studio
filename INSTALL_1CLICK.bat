@@ -123,24 +123,40 @@ if not "!PACK_ARG!"=="" (
 )
 
 echo.
-echo [Step 2/3] Choose which model pack to download from HuggingFace:
+echo [Step 2/3] Detecting your GPU, VRAM, and free disk space...
+"%VENV_PY%" scripts\download_models.py --recommend
+set "DEF_CHOICE=1"
+for /f "usebackq delims=" %%R in (`"%VENV_PY%" scripts\download_models.py --recommend-choice`) do set "DEF_CHOICE=%%R"
+echo.
+echo Choose which model pack to download from HuggingFace:
 echo   [1] Recommended Full Pack (SDXL Base + ControlNet Pose/Depth + Wan 2.2 14B I2V) [~44.7 GB, 16GB+ VRAM]
 echo   [2] Uncensored Anime Full Pack (Illustrious-XL + ControlNet + Wan 2.2 14B I2V) [~44.7 GB, 16GB+ VRAM]
 echo   [3] Video Upgrade Only (Wan 2.2 14B I2V + LightX2V 4-Step) [~35.4 GB, 16GB+ VRAM]
 echo   [4] Lightweight / 12GB VRAM Pack (SDXL Base + ControlNet + Wan 2.2 5B TI2V) [~26.1 GB]
-echo   [5] Image + ControlNet Only (No Video Models) [~9.2 GB]
-echo   [6] Skip downloads for now (I will bring my own checkpoints / LoRAs)
+echo   [5] Image + ControlNet Only (No Video Models) [~9.2 GB, 8GB+ VRAM]
+echo   [6] Skip downloads for now (I will bring or link my own checkpoints / LoRAs)
 echo.
+:ask_pack_choice
 set "CHOICE="
-set /p "CHOICE=Enter choice [1-6] (default 1): "
-if "!CHOICE!"=="" set "CHOICE=1"
+set /p "CHOICE=Enter choice [1-6] (hardware default !DEF_CHOICE!): "
+if "!CHOICE!"=="" set "CHOICE=!DEF_CHOICE!"
 
-if "!CHOICE!"=="1" "%VENV_PY%" scripts\download_models.py --pack recommended
-if "!CHOICE!"=="2" "%VENV_PY%" scripts\download_models.py --pack recommended-illustrious
-if "!CHOICE!"=="3" "%VENV_PY%" scripts\download_models.py --pack video-14b
-if "!CHOICE!"=="4" "%VENV_PY%" scripts\download_models.py --pack light
-if "!CHOICE!"=="5" "%VENV_PY%" scripts\download_models.py --pack image-only
-if "!CHOICE!"=="6" echo Skipping model download.
+if "!CHOICE!"=="1" (
+    "%VENV_PY%" scripts\download_models.py --pack recommended
+) else if "!CHOICE!"=="2" (
+    "%VENV_PY%" scripts\download_models.py --pack recommended-illustrious
+) else if "!CHOICE!"=="3" (
+    "%VENV_PY%" scripts\download_models.py --pack video-14b
+) else if "!CHOICE!"=="4" (
+    "%VENV_PY%" scripts\download_models.py --pack light
+) else if "!CHOICE!"=="5" (
+    "%VENV_PY%" scripts\download_models.py --pack image-only
+) else if "!CHOICE!"=="6" (
+    echo Skipping model download.
+) else (
+    echo [WARN] Invalid selection "!CHOICE!". Please enter a number from 1 to 6.
+    goto ask_pack_choice
+)
 if errorlevel 1 (
     echo [ERROR] Model download interrupted or failed. Re-run INSTALL_1CLICK.bat to resume ^(already-verified files are skipped^).
     pause

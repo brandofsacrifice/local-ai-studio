@@ -48,6 +48,11 @@ main { max-width: 1280px; margin: 0 auto; padding: 20px 24px 48px; display: grid
   font-size: 13px;
 }
 .folder-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.extra-lib-bar { padding-top: 6px; border-top: 1px dashed rgba(148, 163, 184, 0.2); }
+.check-row {
+  display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); cursor: pointer;
+}
+.check-row input[type="checkbox"] { accent-color: var(--pink); cursor: pointer; }
 .folder-bar label { font-size: 12px; font-weight: 700; color: var(--gold); text-transform: uppercase; letter-spacing: 0.5px; }
 .folder-bar input {
   flex: 1; min-width: 280px; padding: 9px 12px; border-radius: 8px;

@@ -21,6 +21,7 @@ from config import (
     DEFAULT_IMAGE_CKPT,
     MAX_DECODED_IMAGE_PIXELS,
     MAX_JOB_HISTORY,
+    MAX_PENDING_JOBS,
     PNG_RECIPE_KEY,
     SAMPLER_PRESETS,
     STUDIO_DIR,
@@ -33,8 +34,10 @@ from config import (
     WAN_14B_LOW,
     WAN_14B_VAE,
     WAN_CLIP,
+    get_extra_model_dir,
     list_checkpoints,
     list_user_loras,
+    resolve_extra_model_subdirs,
     resolve_wan14b_lora_pair,
     safe_float,
     safe_int,
@@ -107,6 +110,10 @@ class JobCancelledError(Exception):
     """Raised when the user stops a queued or active GPU job."""
 
 
+class QueueFullError(Exception):
+    """Raised when pending GPU jobs exceed MAX_PENDING_JOBS."""
+
+
 class _StepProgressContext:
     """Hooks ComfyUI's global ProgressBar so every diffusion step streams smooth progress updates."""
 
@@ -158,7 +165,7 @@ class _StepProgressContext:
 class LocalGPUWorker:
     """Thread-safe single-GPU execution engine sharing VRAM cleanly between SDXL, ControlNet, and Wan 2.2 (14B / 5B)."""
 
-    def __init__(self) -> None:
+    def __init__(self, start_worker_thread: bool = True) -> None:
         self._q: "queue.Queue[str]" = queue.Queue()
         self.jobs: Dict[str, Dict[str, Any]] = {}
         self.job_order: List[str] = []
@@ -171,8 +178,41 @@ class LocalGPUWorker:
         self._controlnet: Any = None
         self._wan5b: Optional[Tuple[Any, Any, Any]] = None
         self._gpu_name: str = "Checking GPU..."
-        self._thread = threading.Thread(target=self._loop, daemon=True)
-        self._thread.start()
+        self._thread: Optional[threading.Thread] = None
+        if start_worker_thread:
+            self._thread = threading.Thread(target=self._loop, daemon=True)
+            self._thread.start()
+
+    def _prune_terminal_history_locked(self) -> None:
+        """Evict only finished jobs (done/error/cancelled) beyond MAX_JOB_HISTORY; never drop queued or running jobs."""
+        terminal_ids = [
+            jid for jid in self.job_order
+            if jid in self.jobs
+            and jid != self._active_job_id
+            and self.jobs[jid].get("status") in ("done", "error", "cancelled")
+        ]
+        while len(terminal_ids) > MAX_JOB_HISTORY:
+            evicted = terminal_ids.pop()
+            if evicted in self.job_order:
+                self.job_order.remove(evicted)
+            self.jobs.pop(evicted, None)
+            self._cancelled_ids.discard(evicted)
+
+    def _sync_comfy_extra_paths(self) -> None:
+        extra = resolve_extra_model_subdirs(get_extra_model_dir())
+        if not extra["checkpoints"] and not extra["loras"]:
+            return
+        try:
+            import folder_paths
+
+            for cp in extra["checkpoints"]:
+                folder_paths.add_model_folder_path("checkpoints", str(cp))
+            for lp in extra["loras"]:
+                folder_paths.add_model_folder_path("loras", str(lp))
+            if hasattr(folder_paths, "filename_list_cache"):
+                folder_paths.filename_list_cache.clear()
+        except Exception:
+            pass
 
     def _is_cancelled(self, jid: str) -> bool:
         with self._lock:
@@ -225,6 +265,7 @@ class LocalGPUWorker:
                     job["message"] = "Stopping current GPU step..."
                     need_interrupt = True
                     affected.append(tid)
+            self._prune_terminal_history_locked()
         if need_interrupt:
             self._set_comfy_interrupt(True)
         return affected
@@ -284,13 +325,16 @@ class LocalGPUWorker:
             "spec": job_spec,
         }
         with self._lock:
+            pending_count = sum(
+                1 for j in self.jobs.values() if j.get("status") in ("queued", "running")
+            )
+            if pending_count >= MAX_PENDING_JOBS:
+                raise QueueFullError(
+                    f"GPU queue is full ({MAX_PENDING_JOBS} pending jobs). Wait for active jobs to finish or call /api/cancel-job."
+                )
             self.jobs[jid] = job
             self.job_order.insert(0, jid)
-            while len(self.job_order) > MAX_JOB_HISTORY:
-                evicted = self.job_order.pop()
-                if evicted != self._active_job_id:
-                    self.jobs.pop(evicted, None)
-                    self._cancelled_ids.discard(evicted)
+            self._prune_terminal_history_locked()
         self._q.put(jid)
         return self._public_job(job)
 
@@ -333,6 +377,7 @@ class LocalGPUWorker:
             torch.cuda.empty_cache()
 
     def _ensure_sdxl(self, jid: str, ckpt_name: str = "") -> Tuple[Any, Any, Any, str]:
+        self._sync_comfy_extra_paths()
         avail = list_checkpoints()
         if not avail:
             raise RuntimeError(
@@ -451,6 +496,8 @@ class LocalGPUWorker:
                 self._set_comfy_interrupt(False)
                 self._release_job_blobs(jid)
                 self._active_job_id = None
+                with self._lock:
+                    self._prune_terminal_history_locked()
                 self._q.task_done()
 
     def _run_image_job(self, jid: str, spec: Dict[str, Any]) -> None:
@@ -591,30 +638,36 @@ class LocalGPUWorker:
                 arr = (dec[0].detach().cpu().numpy() * 255.0).clip(0, 255).astype(np.uint8)
                 img = Image.fromarray(arr)
 
-                recipe_payload = {
-                    "prompt": spec.get("raw_prompt", ""),
-                    "preset": spec.get("preset", "anime_illustration"),
-                    "negative_prompt": spec.get("custom_negative_prompt", ""),
-                    "aspect": spec.get("aspect", ""),
-                    "seed": seed_i,
-                    "steps": steps,
-                    "cfg": cfg,
-                    "sampler_preset": sampler_key,
-                    "checkpoint": active_ckpt,
-                    "lora_name": lora_name if lora_name in avail_loras else "",
-                    "lora_strength": lora_str,
-                    "lora2_name": lora2_name if (lora2_name != lora_name and lora2_name in avail_loras) else "",
-                    "lora2_strength": lora2_str,
-                    "denoise": round(denoise, 2),
-                }
-                png_meta = PngInfo()
-                png_meta.add_text(PNG_RECIPE_KEY, json.dumps(recipe_payload))
+                embed_recipe = bool(spec.get("embed_recipe", True))
+                png_meta = None
+                if embed_recipe:
+                    recipe_payload = {
+                        "prompt": spec.get("raw_prompt", ""),
+                        "preset": spec.get("preset", "anime_illustration"),
+                        "negative_prompt": spec.get("custom_negative_prompt", ""),
+                        "aspect": spec.get("aspect", ""),
+                        "seed": seed_i,
+                        "steps": steps,
+                        "cfg": cfg,
+                        "sampler_preset": sampler_key,
+                        "checkpoint": active_ckpt,
+                        "lora_name": lora_name if lora_name in avail_loras else "",
+                        "lora_strength": lora_str,
+                        "lora2_name": lora2_name if (lora2_name != lora_name and lora2_name in avail_loras) else "",
+                        "lora2_strength": lora2_str,
+                        "denoise": round(denoise, 2),
+                    }
+                    png_meta = PngInfo()
+                    png_meta.add_text(PNG_RECIPE_KEY, json.dumps(recipe_payload))
 
                 fname = f"{stamp}_{slug}_{i + 1:02d}_s{seed_i}.png"
                 fpath = out_dir / fname
                 tmp_fpath = out_dir / f".tmp_{fname}"
                 try:
-                    img.save(tmp_fpath, format="PNG", pnginfo=png_meta)
+                    if png_meta is not None:
+                        img.save(tmp_fpath, format="PNG", pnginfo=png_meta)
+                    else:
+                        img.save(tmp_fpath, format="PNG")
                     os.replace(str(tmp_fpath), str(fpath))
                 finally:
                     if tmp_fpath.exists():
@@ -817,6 +870,7 @@ class LocalGPUWorker:
         from comfy_extras import nodes_wan
 
         span = pct_hi - pct_lo
+        self._sync_comfy_extra_paths()
         wan_model, wan_clip, wan_vae = self._ensure_wan_5b(jid)
         avail_loras = list_user_loras()
         lora_only = nodes.LoraLoaderModelOnly()
@@ -892,6 +946,7 @@ class LocalGPUWorker:
         from comfy_extras import nodes_wan
 
         span = pct_hi - pct_lo
+        self._sync_comfy_extra_paths()
         total_steps = 8 if safe_int(spec.get("quality_steps"), 4, 4, 12) >= 8 else 4
         half_steps = total_steps // 2
         avail_loras = list_user_loras()

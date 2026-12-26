@@ -190,6 +190,70 @@ class SecurityAndAPITests(unittest.TestCase):
             srv.shutdown()
             srv.server_close()
 
+    def test_queue_never_evicts_pending_jobs_and_enforces_capacity(self):
+        from worker import LocalGPUWorker, QueueFullError
+
+        worker = LocalGPUWorker(start_worker_thread=False)
+        spec_base = {"kind": "image", "output_dir": str(self.out_dir), "raw_prompt": "knight", "compiled_prompt": "knight"}
+
+        # Queue 35 jobs (> MAX_JOB_HISTORY=30): zero pending jobs may be evicted
+        queued_ids = [worker.enqueue_job(dict(spec_base))["id"] for _ in range(35)]
+        self.assertEqual(len(worker.list_jobs()), 35)
+        for jid in queued_ids:
+            j = worker.get_job(jid)
+            self.assertIsNotNone(j)
+            self.assertEqual(j["status"], "queued")
+
+        # Fill remaining pending capacity up to MAX_PENDING_JOBS (64), then verify 65th raises QueueFullError
+        for _ in range(config.MAX_PENDING_JOBS - 35):
+            worker.enqueue_job(dict(spec_base))
+        with self.assertRaises(QueueFullError):
+            worker.enqueue_job(dict(spec_base))
+
+        # Mark 35 jobs done -> next enqueue trims terminal history to 30 while preserving every remaining queued job
+        for jid in queued_ids:
+            worker._update(jid, status="done")
+        extra = worker.enqueue_job(dict(spec_base))["id"]
+        remaining_queued = [j for j in worker.list_jobs() if j["status"] == "queued"]
+        remaining_done = [j for j in worker.list_jobs() if j["status"] == "done"]
+        self.assertEqual(len(remaining_queued), (config.MAX_PENDING_JOBS - 35) + 1)
+        self.assertEqual(len(remaining_done), config.MAX_JOB_HISTORY)
+        self.assertIsNotNone(worker.get_job(extra))
+
+    def test_external_model_library_linking_api(self):
+        ext_root = self.tmp_path / "ExternalComfyUI"
+        (ext_root / "models" / "checkpoints").mkdir(parents=True, exist_ok=True)
+        (ext_root / "models" / "loras").mkdir(parents=True, exist_ok=True)
+        (ext_root / "models" / "checkpoints" / "external_anime_xl.safetensors").write_bytes(b"fake")
+        (ext_root / "models" / "loras" / "external_style_lora.safetensors").write_bytes(b"fake")
+
+        srv, base = self._start_server(api_token=None)
+        try:
+            req = urllib.request.Request(
+                f"{base}/api/set-extra-models",
+                data=json.dumps({"extra_model_dir": str(ext_root)}).encode("utf-8"),
+                method="POST",
+                headers={"Content-Type": "application/json", "Origin": base},
+            )
+            resp = json.loads(urllib.request.urlopen(req).read().decode("utf-8"))
+            self.assertTrue(resp["ok"])
+            self.assertIn("external_anime_xl.safetensors", resp["checkpoints"])
+            self.assertIn("external_style_lora.safetensors", resp["loras"])
+
+            # Clear external link
+            req_clr = urllib.request.Request(
+                f"{base}/api/set-extra-models",
+                data=json.dumps({"extra_model_dir": ""}).encode("utf-8"),
+                method="POST",
+                headers={"Content-Type": "application/json", "Origin": base},
+            )
+            resp_clr = json.loads(urllib.request.urlopen(req_clr).read().decode("utf-8"))
+            self.assertTrue(resp_clr["ok"])
+            self.assertEqual(resp_clr["extra_model_dir"], "")
+        finally:
+            srv.shutdown()
+            srv.server_close()
+
 
 if __name__ == "__main__":
     unittest.main()

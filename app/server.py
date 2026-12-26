@@ -45,11 +45,15 @@ from config import (  # noqa: E402
     STUDIO_VERSION,
     UNION_TYPE_MAP,
     collect_runtime_licenses,
+    get_extra_model_dir,
     get_output_dir,
+    list_checkpoints,
     list_gallery_files,
+    list_user_loras,
     resolve_output_media_path,
     safe_float,
     safe_int,
+    set_extra_model_dir,
     set_output_dir,
     snap_wan_frames,
 )
@@ -96,7 +100,19 @@ class StudioHandler(BaseHTTPRequestHandler):
         if is_html:
             self.send_header("Content-Security-Policy", HTML_CSP)
 
+    def _drain_small_unread_post_body(self) -> None:
+        if getattr(self, "command", "") != "POST" or getattr(self, "_body_consumed", False):
+            return
+        self._body_consumed = True
+        try:
+            clen = int(self.headers.get("Content-Length", "0"))
+            if 0 < clen <= 65536:
+                self.rfile.read(clen)
+        except Exception:
+            pass
+
     def _send_json(self, payload: Any, code: int = 200) -> None:
+        self._drain_small_unread_post_body()
         raw = json.dumps(payload).encode("utf-8")
         try:
             self.send_response(code)
@@ -201,6 +217,7 @@ class StudioHandler(BaseHTTPRequestHandler):
             raise PayloadError(400, "Negative Content-Length.")
         if length > MAX_JSON_BODY_BYTES:
             raise PayloadError(413, "Request payload exceeds 64 MB limit.")
+        self._body_consumed = True
         body = self.rfile.read(length) if length > 0 else b"{}"
         try:
             parsed = json.loads(body.decode("utf-8"))
@@ -285,6 +302,7 @@ class StudioHandler(BaseHTTPRequestHandler):
                 "version": STUDIO_VERSION,
                 "auth_enabled": bool(self._expected_token()),
                 "output_dir": str(out_dir),
+                "extra_model_dir": get_extra_model_dir(),
                 "gpu": worker.get_gpu_info(),
                 "presets": {k: v["label"] for k, v in PRESETS.items()},
                 "samplers": {k: v[2] for k, v in SAMPLER_PRESETS.items()},
@@ -436,6 +454,38 @@ class StudioHandler(BaseHTTPRequestHandler):
                 self._send_json({"ok": False, "error": str(exc)}, 400)
             return
 
+        if path == "/api/set-extra-models":
+            raw_extra = str(body.get("extra_model_dir", "") or "").strip()
+            try:
+                saved = set_extra_model_dir(raw_extra)
+                self._send_json({
+                    "ok": True,
+                    "extra_model_dir": saved,
+                    "checkpoints": list_checkpoints(),
+                    "loras": list_user_loras(),
+                })
+            except Exception as exc:
+                self._send_json({"ok": False, "error": str(exc)}, 400)
+            return
+
+        if path == "/api/pick-extra-models":
+            try:
+                start_dir = get_extra_model_dir() or str(Path.home())
+                chosen = pick_folder_dialog(start_dir)
+                if chosen:
+                    saved = set_extra_model_dir(chosen)
+                    self._send_json({
+                        "ok": True,
+                        "extra_model_dir": saved,
+                        "checkpoints": list_checkpoints(),
+                        "loras": list_user_loras(),
+                    })
+                else:
+                    self._send_json({"ok": True, "cancelled": True, "extra_model_dir": get_extra_model_dir()})
+            except Exception as exc:
+                self._send_json({"ok": False, "error": str(exc)}, 400)
+            return
+
         if path == "/api/open-folder":
             folder = str(get_output_dir())
             try:
@@ -511,7 +561,7 @@ class StudioHandler(BaseHTTPRequestHandler):
 
         if path == "/api/generate-image":
             import preprocessors
-            from worker import get_worker, load_pil_from_inputs
+            from worker import QueueFullError, get_worker, load_pil_from_inputs
 
             raw_prompt = str(body.get("prompt", "") or "").strip()
             if not raw_prompt:
@@ -581,37 +631,42 @@ class StudioHandler(BaseHTTPRequestHandler):
             if sampler_preset not in SAMPLER_PRESETS:
                 sampler_preset = "euler_a"
 
-            job = get_worker().enqueue_job({
-                "kind": "image",
-                "output_dir": str(target_out_dir),
-                "raw_prompt": raw_prompt,
-                "preset": parsed_req["preset"],
-                "aspect": parsed_req["aspect"],
-                "cleaned_subject": parsed_req["cleaned_subject"],
-                "compiled_prompt": parsed_req["compiled_prompt"],
-                "custom_negative_prompt": custom_neg,
-                "negative_prompt": neg,
-                "count": parsed_req["count"],
-                "width": parsed_req["width"],
-                "height": parsed_req["height"],
-                "steps": safe_int(body.get("steps"), 24, 8, 60),
-                "cfg": safe_float(body.get("cfg"), 6.0, 1.0, 15.0),
-                "sampler_preset": sampler_preset,
-                "seed": safe_int(body.get("seed"), 0, 0, 2_000_000_000),
-                "checkpoint": str(body.get("checkpoint", "") or "").strip(),
-                "lora_name": str(body.get("lora_name", "") or "").strip(),
-                "lora_strength": safe_float(body.get("lora_strength"), 0.80, 0.0, 1.5),
-                "lora2_name": str(body.get("lora2_name", "") or "").strip(),
-                "lora2_strength": safe_float(body.get("lora2_strength"), 0.70, 0.0, 1.5),
-                "remix_image_path": remix_path,
-                "remix_image_b64": remix_b64,
-                "denoise": safe_float(body.get("denoise"), 0.55, 0.15, 1.0),
-                "control_image_path": ctrl_path,
-                "control_image_b64": ctrl_b64,
-                "control_mode": ctrl_mode,
-                "control_strength": ctrl_strength,
-                "control_end_percent": ctrl_end_pct,
-            })
+            try:
+                job = get_worker().enqueue_job({
+                    "kind": "image",
+                    "output_dir": str(target_out_dir),
+                    "raw_prompt": raw_prompt,
+                    "preset": parsed_req["preset"],
+                    "aspect": parsed_req["aspect"],
+                    "cleaned_subject": parsed_req["cleaned_subject"],
+                    "compiled_prompt": parsed_req["compiled_prompt"],
+                    "custom_negative_prompt": custom_neg,
+                    "negative_prompt": neg,
+                    "count": parsed_req["count"],
+                    "width": parsed_req["width"],
+                    "height": parsed_req["height"],
+                    "steps": safe_int(body.get("steps"), 24, 8, 60),
+                    "cfg": safe_float(body.get("cfg"), 6.0, 1.0, 15.0),
+                    "sampler_preset": sampler_preset,
+                    "seed": safe_int(body.get("seed"), 0, 0, 2_000_000_000),
+                    "checkpoint": str(body.get("checkpoint", "") or "").strip(),
+                    "lora_name": str(body.get("lora_name", "") or "").strip(),
+                    "lora_strength": safe_float(body.get("lora_strength"), 0.80, 0.0, 1.5),
+                    "lora2_name": str(body.get("lora2_name", "") or "").strip(),
+                    "lora2_strength": safe_float(body.get("lora2_strength"), 0.70, 0.0, 1.5),
+                    "embed_recipe": bool(body.get("embed_recipe", True)),
+                    "remix_image_path": remix_path,
+                    "remix_image_b64": remix_b64,
+                    "denoise": safe_float(body.get("denoise"), 0.55, 0.15, 1.0),
+                    "control_image_path": ctrl_path,
+                    "control_image_b64": ctrl_b64,
+                    "control_mode": ctrl_mode,
+                    "control_strength": ctrl_strength,
+                    "control_end_percent": ctrl_end_pct,
+                })
+            except QueueFullError as exc:
+                self._send_json({"ok": False, "error": str(exc)}, 429)
+                return
             self._send_json({"ok": True, "job": job, "parsed": parsed_req})
             return
 
@@ -640,7 +695,7 @@ class StudioHandler(BaseHTTPRequestHandler):
             return
 
         if path == "/api/generate-video":
-            from worker import get_worker
+            from worker import QueueFullError, get_worker
 
             src_path = str(body.get("source_image_path", "") or "").strip()
             src_b64 = str(body.get("source_image_b64", "") or "").strip()
@@ -677,28 +732,32 @@ class StudioHandler(BaseHTTPRequestHandler):
                 extend_path = str(ep)
 
             motion_prompt = str(body.get("motion_prompt", "") or "").strip()
-            job = get_worker().enqueue_job({
-                "kind": "video",
-                "output_dir": str(target_out_dir),
-                "raw_prompt": motion_prompt or ("Extend video smoothly" if extend_path else "Animate image smoothly"),
-                "compiled_prompt": motion_prompt,
-                "motion_prompt": motion_prompt,
-                "negative_prompt": str(body.get("negative_prompt", "") or "").strip(),
-                "source_image_path": src_path,
-                "source_image_b64": src_b64,
-                "extend_video_path": extend_path,
-                "frames": snap_wan_frames(body.get("frames"), default=81),
-                "fps": safe_int(body.get("fps"), 16, 8, 30),
-                "segments": safe_int(body.get("segments"), 1, 1, 12),
-                "orientation": str(body.get("orientation", "auto") or "auto"),
-                "video_engine": str(body.get("video_engine", "auto") or "auto"),
-                "quality_steps": safe_int(body.get("quality_steps"), 4, 4, 12),
-                "lora_name": str(body.get("lora_name", "") or "").strip(),
-                "lora_strength": safe_float(body.get("lora_strength"), 0.80, 0.0, 1.5),
-                "lora2_name": str(body.get("lora2_name", "") or "").strip(),
-                "lora2_strength": safe_float(body.get("lora2_strength"), 0.70, 0.0, 1.5),
-                "seed": safe_int(body.get("seed"), 0, 0, 2_000_000_000),
-            })
+            try:
+                job = get_worker().enqueue_job({
+                    "kind": "video",
+                    "output_dir": str(target_out_dir),
+                    "raw_prompt": motion_prompt or ("Extend video smoothly" if extend_path else "Animate image smoothly"),
+                    "compiled_prompt": motion_prompt,
+                    "motion_prompt": motion_prompt,
+                    "negative_prompt": str(body.get("negative_prompt", "") or "").strip(),
+                    "source_image_path": src_path,
+                    "source_image_b64": src_b64,
+                    "extend_video_path": extend_path,
+                    "frames": snap_wan_frames(body.get("frames"), default=81),
+                    "fps": safe_int(body.get("fps"), 16, 8, 30),
+                    "segments": safe_int(body.get("segments"), 1, 1, 12),
+                    "orientation": str(body.get("orientation", "auto") or "auto"),
+                    "video_engine": str(body.get("video_engine", "auto") or "auto"),
+                    "quality_steps": safe_int(body.get("quality_steps"), 4, 4, 12),
+                    "lora_name": str(body.get("lora_name", "") or "").strip(),
+                    "lora_strength": safe_float(body.get("lora_strength"), 0.80, 0.0, 1.5),
+                    "lora2_name": str(body.get("lora2_name", "") or "").strip(),
+                    "lora2_strength": safe_float(body.get("lora2_strength"), 0.70, 0.0, 1.5),
+                    "seed": safe_int(body.get("seed"), 0, 0, 2_000_000_000),
+                })
+            except QueueFullError as exc:
+                self._send_json({"ok": False, "error": str(exc)}, 429)
+                return
             self._send_json({"ok": True, "job": job})
             return
 
@@ -816,6 +875,65 @@ def run_self_test() -> int:
     return 0
 
 
+def run_smoke_test() -> int:
+    """Run --self-test plus a real minimal 8-step SDXL/Illustrious GPU inference check when a checkpoint is present."""
+    rc = run_self_test()
+    if rc != 0:
+        return rc
+    ckpts = list_checkpoints()
+    if not ckpts:
+        print("[SmokeTest] SKIPPED real inference (no SDXL/Illustrious checkpoint installed) — environment self-test passed.", flush=True)
+        return 0
+
+    import tempfile
+    import time
+    from PIL import Image
+    from worker import get_worker
+
+    print(f"[SmokeTest] Running real 8-step 512x512 inference using '{ckpts[0]}'...", flush=True)
+    with tempfile.TemporaryDirectory() as td:
+        worker = get_worker()
+        job = worker.enqueue_job({
+            "kind": "image",
+            "output_dir": td,
+            "raw_prompt": "sunlit crystal archway",
+            "preset": "raw",
+            "aspect": "square",
+            "cleaned_subject": "sunlit crystal archway",
+            "compiled_prompt": "masterpiece, sunlit crystal archway",
+            "custom_negative_prompt": "blurry",
+            "negative_prompt": "blurry",
+            "count": 1,
+            "width": 512,
+            "height": 512,
+            "steps": 8,
+            "cfg": 5.0,
+            "sampler_preset": "euler_a",
+            "seed": 12345,
+            "checkpoint": ckpts[0],
+            "embed_recipe": True,
+        })
+        jid = job["id"]
+        deadline = time.time() + 180.0
+        final_job = None
+        while time.time() < deadline:
+            cur = worker.get_job(jid)
+            if cur and cur["status"] in ("done", "error", "cancelled"):
+                final_job = cur
+                break
+            time.sleep(0.25)
+        if not final_job or final_job["status"] != "done":
+            print(f"[SmokeTest] FAILED: job status={final_job['status'] if final_job else 'timeout'} msg={final_job.get('message') if final_job else ''}", flush=True)
+            return 1
+        out_path = Path(final_job["outputs"][0]["path"])
+        with Image.open(out_path) as im:
+            assert im.size == (512, 512), f"Unexpected smoke output size: {im.size}"
+            extrema = im.convert("L").getextrema()
+            assert extrema[1] > extrema[0], "Smoke output image was solid flat color"
+        print(f"[SmokeTest] PASSED — generated real 512x512 PNG in {final_job['elapsed_sec']}s ({ckpts[0]}).", flush=True)
+    return 0
+
+
 def _is_studio_already_running(host: str, port: int) -> bool:
     try:
         req = urllib.request.Request(f"http://{host}:{port}/api/status", headers={"Host": f"{host}:{port}"})
@@ -837,14 +955,31 @@ def main() -> None:
         action="store_true",
         help="Require token authentication on all /api/* routes (uses STUDIO_API_TOKEN or generates a random session token).",
     )
+    parser.add_argument(
+        "--extra-models-dir",
+        type=str,
+        default="",
+        help="Optional path to an existing ComfyUI/Forge installation or external checkpoints/LoRAs folder.",
+    )
     parser.add_argument("--doctor", action="store_true", help="Run environment & model diagnostics report and exit.")
     parser.add_argument("--self-test", action="store_true", help="Run health, model-integrity, and HTTP security self-test and exit.")
+    parser.add_argument("--smoke-test", action="store_true", help="Run --self-test plus a real 8-step 512x512 GPU image generation check.")
     args = parser.parse_args()
+
+    if args.extra_models_dir:
+        try:
+            linked = set_extra_model_dir(args.extra_models_dir)
+            print(f"[LocalAIStudio] Linked external model library: {linked}", flush=True)
+        except Exception as exc:
+            print(f"[LocalAIStudio] WARN: Could not link --extra-models-dir ({exc})", flush=True)
 
     if args.doctor:
         diag = collect_diagnostics(port=args.port)
         print(format_doctor_report(diag), flush=True)
         sys.exit(1 if diag["overall"] == "error" else 0)
+
+    if args.smoke_test:
+        sys.exit(run_smoke_test())
 
     if args.self_test:
         sys.exit(run_self_test())

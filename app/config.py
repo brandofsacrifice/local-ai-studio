@@ -23,6 +23,7 @@ MAX_JSON_BODY_BYTES = 64 * 1024 * 1024
 MAX_DECODED_IMAGE_PIXELS = 64_000_000
 STREAM_CHUNK_BYTES = 64 * 1024
 MAX_JOB_HISTORY = 30
+MAX_PENDING_JOBS = 64
 PNG_RECIPE_KEY = "local_ai_studio_recipe"
 
 DEFAULT_IMAGE_CKPT = "sd_xl_base_1.0.safetensors"
@@ -88,9 +89,9 @@ PRESETS: Dict[str, Dict[str, str]] = {
         "negative": "anime, cartoon, 3d render, cgi, illustration, lowres, worst quality, bad anatomy, deformed, extra fingers, blurry, watermark, text",
     },
     "raw": {
-        "label": "Raw Prompt (No Auto-Tags)",
+        "label": "Raw Prompt (Literal — Zero Rewriting)",
         "prefix": "",
-        "negative": "lowres, worst quality, blurry, watermark, text",
+        "negative": "",
     },
 }
 
@@ -200,23 +201,90 @@ def _ensure_writable_dir(candidate: Path) -> bool:
         return False
 
 
+def validate_safe_external_models_dir(candidate: Path) -> Path:
+    p = candidate.expanduser().resolve()
+    if not p.exists() or not p.is_dir():
+        raise ValueError("External model path must be an existing directory.")
+    if p.parent == p:
+        raise ValueError("Cannot use a filesystem root directory as an external model library.")
+    lower_parts = {part.lower() for part in p.parts}
+    if lower_parts & FORBIDDEN_DIR_PARTS:
+        raise ValueError("Cannot use a hidden credential or .git directory as an external model library.")
+    return p
+
+
+def resolve_extra_model_subdirs(raw_dir: str) -> Dict[str, List[Path]]:
+    out: Dict[str, List[Path]] = {"checkpoints": [], "loras": []}
+    cleaned = (raw_dir or "").strip()
+    if not cleaned:
+        return out
+    try:
+        base = validate_safe_external_models_dir(Path(cleaned))
+    except Exception:
+        return out
+
+    ckpt_candidates = [
+        base / "models" / "checkpoints",
+        base / "checkpoints",
+        base / "models" / "Stable-diffusion",
+        base / "Stable-diffusion",
+    ]
+    for c in ckpt_candidates:
+        if c.is_dir() and c not in out["checkpoints"]:
+            out["checkpoints"].append(c)
+
+    lora_candidates = [
+        base / "models" / "loras",
+        base / "loras",
+        base / "models" / "Lora",
+        base / "Lora",
+    ]
+    for lc in lora_candidates:
+        if lc.is_dir() and lc not in out["loras"]:
+            out["loras"].append(lc)
+
+    # Fallback: user pointed directly at a flat folder containing .safetensors / .ckpt checkpoints
+    if not out["checkpoints"] and not out["loras"]:
+        has_weights = any(
+            f.is_file() and not f.name.startswith(".") and f.suffix.lower() in {".safetensors", ".ckpt"}
+            for f in base.iterdir()
+        )
+        if has_weights:
+            out["checkpoints"].append(base)
+    return out
+
+
 def load_settings() -> Dict[str, Any]:
     sp = settings_path()
+    extra_env = os.environ.get("STUDIO_EXTRA_MODELS_DIR", "").strip()
+    extra_dir = ""
+    if extra_env:
+        try:
+            extra_dir = str(validate_safe_external_models_dir(Path(extra_env)))
+        except Exception:
+            extra_dir = ""
     if sp.exists():
         try:
             data = json.loads(sp.read_text(encoding="utf-8-sig"))
-            if isinstance(data, dict) and data.get("output_dir"):
-                cand = Path(str(data["output_dir"]))
-                if _ensure_writable_dir(cand):
-                    return {"output_dir": str(cand.expanduser().resolve())}
+            if isinstance(data, dict):
+                saved_extra = str(data.get("extra_model_dir", "") or "").strip()
+                if saved_extra and not extra_dir:
+                    try:
+                        extra_dir = str(validate_safe_external_models_dir(Path(saved_extra)))
+                    except Exception:
+                        extra_dir = ""
+                if data.get("output_dir"):
+                    cand = Path(str(data["output_dir"]))
+                    if _ensure_writable_dir(cand):
+                        return {"output_dir": str(cand.expanduser().resolve()), "extra_model_dir": extra_dir}
         except Exception:
             pass
     for candidate in (DEFAULT_OUTPUT_DIR, FALLBACK_OUTPUT_DIR, LOCAL_FALLBACK_DIR):
         if _ensure_writable_dir(candidate):
-            return {"output_dir": str(candidate.resolve())}
+            return {"output_dir": str(candidate.resolve()), "extra_model_dir": extra_dir}
     fallback = (REPO_ROOT / "outputs").resolve()
     fallback.mkdir(parents=True, exist_ok=True)
-    return {"output_dir": str(fallback)}
+    return {"output_dir": str(fallback), "extra_model_dir": extra_dir}
 
 
 def save_settings(settings: Dict[str, Any]) -> None:
@@ -284,23 +352,77 @@ def resolve_output_media_path(
     return fpath, 200, ""
 
 
+def get_extra_model_dir() -> str:
+    with _SETTINGS_LOCK:
+        return str(_active_settings().get("extra_model_dir", "") or "")
+
+
+def set_extra_model_dir(new_dir: str) -> str:
+    global _SETTINGS_CACHE, _SETTINGS_CACHE_PATH
+    cleaned = (new_dir or "").strip()
+    resolved_str = ""
+    if cleaned:
+        p = validate_safe_external_models_dir(Path(cleaned))
+        subdirs = resolve_extra_model_subdirs(str(p))
+        if not subdirs["checkpoints"] and not subdirs["loras"]:
+            raise ValueError(
+                "No checkpoints or LoRAs found in that folder (expected a ComfyUI/Forge folder, models/ directory, or folder containing .safetensors)."
+            )
+        resolved_str = str(p)
+    with _SETTINGS_LOCK:
+        st = _active_settings()
+        st["extra_model_dir"] = resolved_str
+        save_settings(st)
+        _SETTINGS_CACHE = st
+        _SETTINGS_CACHE_PATH = settings_path()
+    return resolved_str
+
+
 def list_checkpoints() -> List[str]:
-    d = COMFY_DIR / "models" / "checkpoints"
-    if not d.is_dir():
-        return []
-    return sorted(
-        [p.name for p in d.iterdir() if p.is_file() and not p.name.startswith(".") and p.suffix.lower() in {".safetensors", ".ckpt"}]
-    )
+    dirs = [COMFY_DIR / "models" / "checkpoints"]
+    extra = resolve_extra_model_subdirs(get_extra_model_dir())
+    for ed in extra["checkpoints"]:
+        if ed not in dirs:
+            dirs.append(ed)
+    seen: Set[str] = set()
+    for d in dirs:
+        if not d.is_dir():
+            continue
+        for p in d.iterdir():
+            if p.is_file() and not p.name.startswith(".") and p.suffix.lower() in {".safetensors", ".ckpt"}:
+                seen.add(p.name)
+    return sorted(seen)
+
+
+def find_model_file(kind: str, filename: str) -> Optional[Path]:
+    base_sub = "checkpoints" if kind == "checkpoints" else "loras"
+    dirs = [COMFY_DIR / "models" / base_sub]
+    extra = resolve_extra_model_subdirs(get_extra_model_dir())
+    for ed in extra.get(base_sub, []):
+        if ed not in dirs:
+            dirs.append(ed)
+    for d in dirs:
+        cand = d / filename
+        if cand.is_file():
+            return cand
+    return None
 
 
 def list_user_loras() -> List[str]:
-    d = COMFY_DIR / "models" / "loras"
-    if not d.is_dir():
-        return []
+    dirs = [COMFY_DIR / "models" / "loras"]
+    extra = resolve_extra_model_subdirs(get_extra_model_dir())
+    for ed in extra["loras"]:
+        if ed not in dirs:
+            dirs.append(ed)
     builtin = {WAN_14B_LORA_HIGH, WAN_14B_LORA_LOW}
-    return sorted(
-        [p.name for p in d.iterdir() if p.is_file() and not p.name.startswith(".") and p.suffix.lower() == ".safetensors" and p.name not in builtin]
-    )
+    seen: Set[str] = set()
+    for d in dirs:
+        if not d.is_dir():
+            continue
+        for p in d.iterdir():
+            if p.is_file() and not p.name.startswith(".") and p.suffix.lower() == ".safetensors" and p.name not in builtin:
+                seen.add(p.name)
+    return sorted(seen)
 
 
 def resolve_wan14b_lora_pair(lora_name: str, avail_loras: List[str]) -> Tuple[str, str, bool]:
@@ -425,7 +547,7 @@ def collect_runtime_licenses() -> Dict[str, Any]:
 
     for ckpt in list_checkpoints():
         if ckpt not in known_locals:
-            cpath = models_dir / "checkpoints" / ckpt
+            cpath = find_model_file("checkpoints", ckpt) or (models_dir / "checkpoints" / ckpt)
             emb = _read_safetensors_embedded_license(cpath)
             fmt_note = " (Warning: .ckpt pickle format — prefer .safetensors)" if ckpt.lower().endswith(".ckpt") else ""
             items.append({
@@ -438,7 +560,7 @@ def collect_runtime_licenses() -> Dict[str, Any]:
 
     for lora in list_user_loras():
         if lora not in known_locals:
-            lpath = models_dir / "loras" / lora
+            lpath = find_model_file("loras", lora) or (models_dir / "loras" / lora)
             emb = _read_safetensors_embedded_license(lpath)
             items.append({
                 "component": lora,

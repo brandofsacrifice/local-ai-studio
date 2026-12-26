@@ -1,6 +1,6 @@
 [project]
 name = "local-ai-studio"
-version = "0.2.1"
+version = "0.2.2"
 description = "Free, Local & Uncensored AI Studio — 1-Click SDXL, ControlNet Pose/Depth, Img2Img Remix & Wan 2.2 Video Gen"
 readme = "README.md"
 license = { file = "LICENSE" }

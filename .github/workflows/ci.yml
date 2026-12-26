@@ -38,7 +38,10 @@ jobs:
 
       - name: Validate POSIX shell installers
         if: runner.os == 'Linux'
-        run: bash -n install.sh launch.sh
+        run: |
+          bash -n install.sh
+          bash -n launch.sh
+          bash install.sh --help >/dev/null
 
       - name: Run automated unit & security test suite (pytest)
         run: pytest tests -v

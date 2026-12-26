@@ -1,183 +1,153 @@
 # Free, Local & Uncensored AI Studio — Image Gen & Video Gen
 
 [![CI](https://github.com/brandofsacrifice/local-ai-studio/actions/workflows/ci.yml/badge.svg)](https://github.com/brandofsacrifice/local-ai-studio/actions/workflows/ci.yml)
-[![Version](https://img.shields.io/badge/version-0.2.1-f5c86b)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-0.2.2-f5c86b)](CHANGELOG.md)
 [![Status](https://img.shields.io/badge/status-active%20early%20release-22c55e)](CHANGELOG.md)
 [![License: GPL-3.0](https://img.shields.io/badge/License-GPLv3-38bdf8.svg)](LICENSE)
 
-> **Project Status:** `v0.2.1` — **Active Early Release** (actively maintained; verified on Windows 11 + NVIDIA RTX CUDA and cross-OS Ubuntu/Windows CI).
+> **Project Status:** `v0.2.2` — Active early release (verified on Windows 11 + NVIDIA RTX CUDA and cross-OS Ubuntu/Windows CI).
 
-**100% Free, 100% Local, and Uncensored Image Generation, ControlNet Pose/Depth Locking, Img2Img Remixing, and Wan 2.2 Video Generation Web UI** — zero spaghetti node graphs, zero subscriptions, and `$0` API cost on your own GPU. **What "uncensored" means here has two halves:** **(1) The App & Engine Layer** enforces zero moderation filters, zero silent prompt rewriting or blocklists, zero cloud calls, and zero telemetry — your prompts and files never leave your machine; **(2) The Checkpoint Layer** determines both what a model knows how to render and its license terms. The general `--pack image` starter installs **SDXL Base 1.0** (`CreativeML Open RAIL++-M`), whose conservative base training and RAIL use restrictions still constrain some content. For an open-weight uncensored anime/illustration starter out of the box, install **`--pack image-illustrious`** (or `--pack recommended-illustrious`), which pins **[Illustrious-XL v0.1](https://huggingface.co/OnomaAIResearch/Illustrious-xl-early-release-v0)** (`Fair AI Public License 1.0-SD`), or drop any `.safetensors` SDXL / Illustrious checkpoint and Wan 2.2 Motion LoRA from Civitai or Hugging Face into `engine/ComfyUI/models/`.
+I originally built this for myself while prototyping an indie game. I wanted a self-sufficient, free setup on my own GPU where I could generate character art until I liked it, lock exact poses from reference pictures, remix details, and animate clips with Wan 2.2 — without burning money on API tokens, hitting cloud content filters, or wiring ComfyUI node graphs. Once the workflow (`Generate → Pose Ref → Remix → Animate → Extend`) actually felt good in a single page, I cleaned it up into an open-source installer so anyone else can run it too.
+
+**How "uncensored" works here:**
+- **The app itself filters nothing:** No cloud calls, no accounts, no telemetry, and no prompt blocklists. Style presets add quality tags for convenience, or you can select `Raw Prompt` to pass your exact text to the model untouched.
+- **Your checkpoint decides the rest:** What a model knows how to draw — and its license — depends on the weights you load. `--pack image` installs standard **SDXL Base 1.0** (`CreativeML Open RAIL++-M`, more conservative base training), while `--pack image-illustrious` (or `--pack recommended-illustrious`) installs **[Illustrious-XL v0.1](https://huggingface.co/OnomaAIResearch/Illustrious-xl-early-release-v0)** (`Fair AI Public License 1.0-SD`) out of the box. You can also drop in or link any `.safetensors` checkpoint and Wan 2.2 Motion LoRA from Civitai or Hugging Face.
 
 ![Free, Local & Uncensored AI Studio Web UI](docs/studio_ui_showcase.jpg)
 
-### End-to-End Local Workflow: SDXL → CPU Pose Lock → Img2Img Remix → Wan 2.2 14B Video
-
-| 4-Stage Image, Pose Lock & Img2Img Remix Pipeline | 1-Click Wan 2.2 14B Image-to-Video |
+| 4-Stage Image, Pose Lock & Img2Img Remix Pipeline | Local Wan 2.2 14B Image-to-Video |
 | :---: | :---: |
 | ![SDXL to DWPose to Pose-Locked Character and Img2Img Remix](docs/workflow_showcase.jpg) | ![Wan 2.2 14B Local Animation Demo](docs/wan22_animation_demo.gif) |
 
 ---
 
-## Why This vs. ComfyUI / Fooocus / SwarmUI?
+## Quick Install (Windows, Linux, WSL2 & macOS)
 
-| Tool | Setup Effort | Node Graph Exposure | Pose / Depth ControlNet | Local Video Gen | Content Filters | UI Focus |
-| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| **Local AI Studio (This Repo)** | **1 command** (`INSTALL_1CLICK.bat` / `./install.sh`) with pinned SHA-256 packs & CUDA auto-detect | **Hidden** (pinned ComfyUI runs in-process behind clean tabs) | **Built-in 1-drop** (CPU DWPose ONNX + Depth-Anything-V2 + Canny) | **Built-in Wan 2.2 14B & 5B** (16 GB offload, split-LoRA auto-pairing, Extend/chaining) | **None in app** (checkpoint-dependent; ships Illustrious-XL & SDXL pack options) | **Single-page prompt bar + gallery** (`Reuse`, `Pose Ref`, `Remix`, `Animate`) |
-| **ComfyUI** | Medium–High (manual custom nodes, JSON workflows, & model wiring) | **Full node graph** (maximum power & steepest learning curve) | Manual node + preprocessor installation | Supports Wan, Hunyuan, LTX, Mochi, etc. via node graphs | None in app | Infinite node-graph canvas |
-| **Fooocus** | Very Low (1-click SDXL launcher) | Hidden | Built-in PyraCanny / CPDS / ImagePrompt | **No video generation** (maintenance-only / frozen) | None in app | Minimalist SDXL image prompt box |
-| **SwarmUI** | Medium (.NET + ComfyUI backend installer) | Optional (tabbed UI + raw Comfy workflow tab) | Supported via ControlNet parameter panels | Supported via ComfyUI backend setup | None in app | Dense multi-tab power-user dashboard |
+### Windows
+1. Double-click **`INSTALL_1CLICK.bat`** — installs `Git` and `uv` via `winget` if missing, detects your GPU VRAM and free disk space, and suggests the matching model pack (`[1]` SDXL full stack, `[2]` uncensored Illustrious-XL anime full stack, `[4]` 12 GB lightweight stack, `[5]` images only, or `[6]` skip downloads and link your existing models).
+2. Double-click **`LAUNCH_STUDIO.bat`** — opens **`http://127.0.0.1:7865`**.
 
-**Where raw ComfyUI beats this repo:** Pick raw **ComfyUI** (or **SwarmUI**'s workflow tab) if you want custom multi-node pipelines, Flux / SD3.5 / Hunyuan / LTX architectures, regional prompting, FaceDetailer/IP-Adapter node chains, or thousands of community custom nodes. Pick **Local AI Studio** when you want SDXL/Illustrious image gen + CPU pose lock + Img2Img remix + 16 GB Wan 2.2 14B video working together in one lightweight page without wiring nodes.
-
----
-
-## Features
-
-- **Uncensored & 100% Offline Execution:** No accounts, no API keys, no prompt censorship, and offline-cached preprocessors after setup.
-- **Natural-Language Prompt Bar (`Ctrl+Enter` to run):** Type *"generate me 3 cinematic portraits in neon rain"* and it auto-detects batch count (`1–8`), aspect ratio (`portrait`, `landscape`, `wide`, `square`), and style preset tags (`Anime`, `Hero Portrait`, `Photorealistic / Cinematic`, `Scenery`, `Sprite`, or `Raw`).
-- **Drag-and-Drop Pose / Structure Reference (ControlNet Union SDXL ProMax):**
-  - **Pose Skeleton (DWPose ONNX):** Extracts body/hand/face joints on CPU (`0` GPU VRAM) — copies exact poses while ignoring clothes, hair, backgrounds, or UI text.
-  - **3D Depth Silhouette (`Depth-Anything-V2-Small`):** Locks full 3D contours on foreshortened or extreme angles.
-  - **Outline Edges (`Canny`):** Transfers composition and line art cleanly.
-  - Live side-by-side preview + lock strength slider (`0.25–0.95`) + 1-click **Pose Ref** button on every gallery image.
-- **Zero-Clutter Pro Studio Controls (Collapsible Drawer):**
-  - **1-Click Img2Img / Remix Variations:** Click **Remix** on any gallery card (or drop any image) with **Variation Denoise (`0.20–0.95`)** — works solo or combined with ControlNet Pose Lock.
-  - **Embedded PNG Recipe Metadata (`1-Click Reuse`):** Every generated `.png` embeds its prompt, seed, sampler, steps, CFG, checkpoint, and LoRAs inside a PNG metadata chunk (`0` sidecar files).
-  - **Pro Samplers, Steps/CFG & Dual LoRA Stacking:** `Euler Ancestral`, `DPM++ 2M SDE Karras`, `DPM++ 2M Karras`, `Euler Simple`, and `UniPC`, custom Steps (`8–60`) & CFG (`1.0–15.0`), **2 stacked LoRAs**, fixed Video Seed, and custom Negative Prompts.
-- **Dual Video Engine (`Wan 2.2 14B I2V FP8 + LightX2V` & `Wan 2.2 5B TI2V`):**
-  - **Wan 2.2 14B I2V (High-Noise -> Low-Noise Experts + LightX2V 4/8-Step LoRAs):** Fits cleanly in **16 GB VRAM** via automatic between-stage offload.
-  - **Smart Split Motion LoRA Auto-Pairing:** Selecting either half of a `*_high_noise` / `*_low_noise` Wan 2.2 LoRA pair automatically applies High-Noise on Stage 1 and Low-Noise on Stage 2.
-  - **Live Per-Step Progress, Instant Stop/Cancel & Auto-Chain Long Videos:** Real-time diffusion progress, mid-step **Stop / Cancel**, `1–12` chained segments (`||` multi-beat prompts), and 1-click **Extend** on any gallery MP4.
-- **Cryptographically Pinned Supply Chain & Self-Diagnosing Doctor:**
-  - `engine-manifest.json` pins the exact ComfyUI commit, immutable Hugging Face `revision` SHAs, `size_bytes`, **SHA-256** digests, and upstream licenses; `requirements-lock.txt` locks cross-platform Python dependencies.
-  - Built-in **Doctor** UI modal & `scripts/doctor.py` CLI diagnose driver/CUDA mismatches, corrupt weights, low disk space, and port conflicts with copy-pasteable fixes.
-
----
-
-## Hardware Requirements
-
-| Tier | VRAM | What Runs Smoothly |
-| :--- | :--- | :--- |
-| **Image + ControlNet + Remix Only** | 8–12 GB | SDXL / Illustrious Checkpoints + ControlNet Union ProMax + Img2Img (`~4s/img` on modern RTX GPUs) |
-| **Wan 2.2 5B Video** | 12 GB+ | SDXL / Illustrious + ControlNet + Wan 2.2 5B TI2V (`480×832` / `832×480`) |
-| **Wan 2.2 14B I2V Video (Recommended)** | 16 GB+ (32 GB+ system RAM recommended) | Full two-stage Wan 2.2 14B FP8 + LightX2V 4/8-Step + automatic SDXL offload |
-
-*(Primary GPU verification is on Windows 11 + NVIDIA RTX CUDA. Linux/WSL2 NVIDIA CUDA uses the identical PyTorch/ComfyUI pipeline via `./install.sh` & `./launch.sh`; Apple Silicon MPS and CPU fallback work for basic SDXL smoke tests only.)*
-
----
-
-## What This Downloads & Disk Footprint (Read Before Installing)
-
-All model weights are **$0 / open-weight downloads from Hugging Face** (`0` bytes of model weights are stored in this Git repo). Plus `~3.5 GB` for the isolated Python 3.12 `.venv` and pinned ComfyUI engine under `engine/ComfyUI/`.
-
-| Pack / Preset Flag | Download Size | License(s) | What It Installs into `engine/ComfyUI/models/` |
-| :--- | :--- | :--- | :--- |
-| `--pack image` | **~6.5 GB** | CreativeML Open RAIL++-M | `SDXL Base 1.0` general starter checkpoint *(skipped automatically if you already have a checkpoint)* |
-| `--pack image-illustrious` | **~6.5 GB** | Fair AI Public License 1.0-SD | `Illustrious-XL v0.1` uncensored anime/illustration checkpoint |
-| `--pack controlnet` | **~2.8 GB** | Apache-2.0 | `ControlNet Union SDXL ProMax` + `DWPose ONNX` (`yolox_l` + `dw-ll_ucoco_384`) + `Depth-Anything-V2-Small` |
-| `--pack video-5b` | **~16.9 GB** | Apache-2.0 | `Wan 2.2 TI2V 5B FP16` + `Wan 2.2 VAE` + `UMT5-XXL FP8` text encoder (12 GB+ VRAM) |
-| `--pack video-14b` | **~35.4 GB** | Apache-2.0 | `Wan 2.2 I2V 14B High & Low Noise FP8` + `LightX2V 4-Step LoRAs` + `Wan 2.1 VAE` + `UMT5-XXL FP8` (16 GB+ VRAM) |
-| **Preset:** `--pack image-only` | **~9.2 GB** | OpenRAIL++-M + Apache-2.0 | `image` + `controlnet` (no video models) |
-| **Preset:** `--pack light` | **~26.1 GB** | OpenRAIL++-M + Apache-2.0 | `image` + `controlnet` + `video-5b` (best for 12 GB VRAM / smaller SSDs) |
-| **Preset:** `--pack recommended` | **~44.7 GB** | OpenRAIL++-M + Apache-2.0 | `image` + `controlnet` + `video-14b` |
-| **Preset:** `--pack recommended-illustrious` | **~44.7 GB** | FAIPL-1.0-SD + Apache-2.0 | `image-illustrious` + `controlnet` + `video-14b` *(recommended uncensored anime full stack)* |
-| **Worst Case (`--pack all` + `image-illustrious`)** | **~61.7 GB** | Mixed above | Every pack above (`UMT5-XXL FP8` is shared once across `video-5b` and `video-14b`) |
-
-### Where Files Go & What ~45 GB Means on a Laptop SSD
-- **Storage Paths:** Weights are placed in `engine/ComfyUI/models/` and **hardlinked** (`os.link`) from your Hugging Face cache (`~/.cache/huggingface/hub/`, or `%USERPROFILE%\.cache\huggingface\hub\` on Windows) whenever both folders sit on the same drive — so a **44.7 GB** pack uses **44.7 GB on disk, not 89.4 GB**.
-- **Laptop SSD Warning:** On a 256 GB or 512 GB laptop SSD, `~48 GB` (models + `.venv`) is 10–19% of your drive, and Windows still needs 20–32 GB free for its virtual memory pagefile during Wan 2.2 14B stage offloading. Keep **60+ GB free** before running `recommended`, or choose `--pack light` (`26.1 GB`) / `--pack image-only` (`9.2 GB`). *(If you set `HF_HOME` on a different drive letter/mount than this repo, OS hardlinking cannot cross filesystems and falls back to copying until you prune `hf-cache`.)*
-- **Reclaiming Disk Space (`--prune`):** Because files are hardlinked to `~/.cache/huggingface/hub/`, deleting a file inside `engine/ComfyUI/models/` alone frees `0` bytes until its cached blob is also removed. Use `--prune` to remove both cleanly **without ever touching custom checkpoints or LoRAs you added yourself**:
-  ```bash
-  python scripts/download_models.py --prune video-14b --dry-run   # Preview exact GB to reclaim
-  python scripts/download_models.py --prune video-14b             # Delete Wan 14B + its HF cache blobs
-  python scripts/download_models.py --prune all                   # Remove all managed packs (keeps custom user models)
-  ```
-
----
-
-## Option A: 1-Click Install (Windows, Linux, WSL2 & macOS)
-
-### Windows — Interactive Double-Click or Unattended CLI
-1. Double-click **`INSTALL_1CLICK.bat`** (auto-installs `Git` and `uv` via `winget` if missing, auto-detects your NVIDIA CUDA version, and lets you pick your model pack `1–6`, including `[1] Recommended SDXL` or `[2] Uncensored Anime Illustrious-XL`).
-2. Double-click **`LAUNCH_STUDIO.bat`** -> opens **`http://127.0.0.1:7865`**.
-
-For a zero-prompt **1-shot install** (ideal for power users & AI coding agents):
+For a zero-prompt unattended install (power users & AI coding agents):
 ```bat
 INSTALL_1CLICK.bat --unattended --pack recommended-illustrious
 ```
-*(Or `--pack recommended` for standard SDXL Base 1.0, `--pack light` for 12 GB GPUs, `--pack image-only`, or `--pack skip`.)*
 
-### Linux / WSL2 / macOS — 1-Click Shell Scripts
+### Linux / WSL2 / macOS
 ```bash
 chmod +x install.sh launch.sh
-./install.sh                     # Interactive model pack menu [1-6]
-# OR unattended 1-shot install:
+./install.sh                     # Detects GPU/VRAM/disk and opens interactive pack menu
+# OR unattended install:
 ./install.sh --unattended --pack recommended-illustrious
 
 ./launch.sh                      # Opens http://127.0.0.1:7865
 ```
 
+### Already Have ComfyUI or Forge Installed? (Zero Duplicate Downloads)
+Install with `--pack skip` (or `--pack controlnet` if you only need DWPose + ControlNet Union), launch the studio, open **Pro Studio Controls → External Models**, and point it at your existing `ComfyUI`, `Forge`, or checkpoints/LoRAs folder (or pass `--extra-models-dir <path>`). Your existing `.safetensors` checkpoints and LoRAs show up immediately without copying files.
+
 ---
 
-## Option B: Piece-by-Piece Manual Install
+## Hardware & Disk Footprint (Read Before Downloading)
 
-### Step 1 — Install the Pinned Engine (`ComfyUI` + Locked Python 3.12 `.venv`)
+All weights download directly from Hugging Face (`$0`, no account required; zero weights are stored in this Git repository). The isolated Python 3.12 `.venv` and pinned ComfyUI backend use an additional `~3.5 GB` under `engine/ComfyUI/`.
+
+| Hardware Tier | VRAM | Recommended Preset | Download Size | What Runs Smoothly |
+| :--- | :--- | :--- | :--- | :--- |
+| **Image + Pose + Remix** | 8–12 GB | `--pack image-only` | **~9.2 GB** | SDXL / Illustrious + ControlNet Union + Img2Img (`~4s/img` on modern RTX) |
+| **12 GB Video Stack** | 12 GB+ | `--pack light` | **~26.1 GB** | Above + Wan 2.2 5B TI2V (`480×832` / `832×480`) |
+| **16 GB Full Stack** | 16 GB+ (32 GB RAM rec.) | `--pack recommended` or `--pack recommended-illustrious` | **~44.7 GB** | Above + Wan 2.2 14B I2V FP8 + LightX2V 4/8-Step with between-stage offload |
+
+<details>
+<summary><strong>Per-pack breakdown, laptop SSD notes &amp; <code>--prune</code> disk cleanup commands</strong></summary>
+
+| Individual Pack | Size | License | Files Installed Under `engine/ComfyUI/models/` |
+| :--- | :--- | :--- | :--- |
+| `--pack image` | ~6.5 GB | CreativeML Open RAIL++-M | `SDXL Base 1.0` *(skipped automatically if you already have a checkpoint)* |
+| `--pack image-illustrious` | ~6.5 GB | Fair AI Public License 1.0-SD | `Illustrious-XL v0.1` uncensored anime/illustration checkpoint |
+| `--pack controlnet` | ~2.8 GB | Apache-2.0 | `ControlNet Union SDXL ProMax` + `DWPose ONNX` + `Depth-Anything-V2-Small` |
+| `--pack video-5b` | ~16.9 GB | Apache-2.0 | `Wan 2.2 TI2V 5B FP16` + `Wan 2.2 VAE` + `UMT5-XXL FP8` |
+| `--pack video-14b` | ~35.4 GB | Apache-2.0 | `Wan 2.2 I2V 14B High & Low FP8` + `LightX2V 4-Step LoRAs` + `Wan 2.1 VAE` + `UMT5-XXL FP8` |
+| **Worst case (every pack above)** | **~61.7 GB** | Mixed above | All packs (`UMT5-XXL FP8` is shared once across `video-5b` and `video-14b`) |
+
+- **No double disk usage on the same drive:** Downloads are cached in `~/.cache/huggingface/hub/` and hardlinked (`os.link`) into `engine/ComfyUI/models/`, so a `44.7 GB` pack takes `44.7 GB` on disk rather than `89.4 GB` (unless `HF_HOME` sits on a different drive letter/mount).
+- **Laptop SSD headroom:** On a 256–512 GB laptop SSD, keep **60+ GB free** before installing `recommended` so Windows still has room for its virtual memory pagefile during Wan 14B stage swaps — or pick `--pack light` (`26.1 GB`) / `--pack image-only` (`9.2 GB`).
+- **Reclaiming disk space (`--prune`):** Because of hardlinking, deleting a file inside `engine/ComfyUI/models/` alone won't free disk blocks until its cached Hugging Face blob is also removed. `--prune` removes both at the per-file level and verifies OS link counts (`st_nlink`) without touching custom checkpoints or LoRAs you added yourself:
+  ```bash
+  python scripts/download_models.py --prune video-14b --dry-run   # Preview confirmed GB to reclaim
+  python scripts/download_models.py --prune video-14b             # Remove Wan 14B + its HF cache blobs
+  python scripts/download_models.py --prune all                   # Remove all managed packs (keeps custom user models)
+  ```
+</details>
+
+---
+
+## What's Built In
+
+- **Smart Prompt Bar + Literal `Raw` Mode:** Type `"generate me 3 fantasy heroines"` or `"2 images of 3 knights"` to auto-set batch count and aspect ratio while preserving subject counts (`"2 knights fighting"` generates 1 image of 2 knights). Switch to `Raw Prompt` anytime for 100% literal, unmodified prompts.
+- **CPU Pose & Depth Reference (`ControlNet Union SDXL ProMax`):** Drag in any pose image to extract body/hand/face skeletons via **DWPose ONNX** on CPU (`0` extra GPU VRAM), **3D Depth** via `Depth-Anything-V2-Small`, or **Canny** line edges, with live side-by-side preview.
+- **Img2Img Remix, Pro Samplers & Dual LoRA Stacking:** Collapsible drawer with `Remix` (`0.20–0.95` denoise), 5 sampler presets (`Euler a`, `DPM++ 2M SDE Karras`, `DPM++ 2M Karras`, `Euler`, `UniPC`), custom Steps/CFG, 2 stacked LoRAs, and external ComfyUI/Forge folder linking.
+- **PNG Recipe Reuse + Clean Export Toggle:** Generated PNGs embed their prompt, seed, sampler, and LoRA recipe for 1-click **Reuse** (`0` sidecar files). Uncheck *Embed prompt & seed recipe* in Pro Controls whenever you want metadata-free PNGs for public sharing.
+- **Wan 2.2 14B & 5B Video Engine:** Runs two-stage Wan 2.2 14B I2V FP8 + LightX2V 4/8-Step on **16 GB VRAM** via automatic between-stage offload, auto-pairs `*_high_noise` / `*_low_noise` split Motion LoRAs, streams live per-step progress with mid-step **Stop**, chains multi-beat `||` segments, and extends any gallery MP4 from its final frame.
+- **Pinned Supply Chain & Built-In Doctor:** [engine-manifest.json](engine-manifest.json) pins the tested ComfyUI commit, Hugging Face `revision` SHAs, byte sizes, SHA-256 digests, and licenses; [requirements-lock.txt](requirements-lock.txt) locks Python packages; `Doctor` diagnoses driver, VRAM, model, disk, and port issues into copy-pasteable fixes.
+
+---
+
+## How This Compares to ComfyUI / Fooocus / SwarmUI
+
+| Tool | Setup Effort | Node Graph Exposure | Pose / Depth ControlNet | Local Video Gen | Content Filters | UI Focus |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| **Local AI Studio (This Repo)** | 1 script (`INSTALL_1CLICK.bat` / `./install.sh`) with hardware-aware pack advice & SHA-256 checks | Hidden (pinned ComfyUI runs in-process) | Built-in dropzone (CPU DWPose + Depth + Canny) | Built-in Wan 2.2 14B & 5B (16 GB offload, split-LoRA pairing, Extend) | None in app (ships Illustrious-XL & SDXL pack options) | Single-page prompt bar + gallery (`Reuse`, `Pose Ref`, `Remix`, `Animate`) |
+| **ComfyUI** | Medium–High (custom nodes, workflows, manual wiring) | Full node graph (maximum flexibility, steepest learning curve) | Manual node + preprocessor setup | Supports Wan, Hunyuan, LTX, Mochi, etc. via node graphs | None in app | Infinite node-graph canvas |
+| **Fooocus** | Very Low (1-click SDXL launcher) | Hidden | Built-in PyraCanny / CPDS / ImagePrompt | No video generation (frozen / maintenance-only) | None in app | Minimalist SDXL image prompt box |
+| **SwarmUI** | Medium (.NET + ComfyUI backend installer) | Optional (tabs + raw Comfy workflow tab) | Supported via ControlNet parameter panels | Supported via ComfyUI backend setup | None in app | Dense multi-tab power-user dashboard |
+
+**When raw ComfyUI is the better pick:** Choose raw **ComfyUI** (or **SwarmUI**) if you want custom multi-node pipelines, Flux / SD3.5 / Hunyuan / LTX architectures, regional prompting, IP-Adapter chains, or thousands of community custom nodes. Choose this repo when you want SDXL/Illustrious images, pose locking, remixing, and 16 GB Wan 2.2 video working together out of one window without node wiring.
+
+---
+
+## Piece-by-Piece Manual Install
+
 ```bash
+# 1. Install pinned ComfyUI + locked Python 3.12 venv (auto-detects cu130 / cu128 / cu126 / cu124)
 uv run --python 3.12 scripts/install_engine.py --cuda auto
-```
-*(Auto-detects `cu130` / `cu128` / `cu126` / `cu124` from `nvidia-smi`. Pass `--update-comfyui` only if you deliberately want unpinned upstream ComfyUI.)*
 
-### Step 2 — Check What's Installed & Pick Your Model Packs
-**Windows (PowerShell):**
-```powershell
-.\engine\ComfyUI\.venv\Scripts\python.exe scripts/download_models.py --list
-
-# Choose your starter checkpoint (pick one or both) + ControlNet + Video pack:
-.\engine\ComfyUI\.venv\Scripts\python.exe scripts/download_models.py --pack image-illustrious
-.\engine\ComfyUI\.venv\Scripts\python.exe scripts/download_models.py --pack controlnet
-.\engine\ComfyUI\.venv\Scripts\python.exe scripts/download_models.py --pack video-14b
-```
-**Linux / WSL2 / macOS:**
-```bash
+# 2. Inspect hardware recommendation & download packs (Windows: .\engine\ComfyUI\.venv\Scripts\python.exe)
+./engine/ComfyUI/.venv/bin/python scripts/download_models.py --recommend
 ./engine/ComfyUI/.venv/bin/python scripts/download_models.py --pack recommended-illustrious
-```
 
-### Step 3 — Drop In Any Custom Checkpoints or Motion LoRAs (Optional)
-- **Checkpoints (`.safetensors` recommended):** `engine/ComfyUI/models/checkpoints/`
-- **SDXL Style / Wan 2.2 Motion LoRAs (`.safetensors`):** `engine/ComfyUI/models/loras/`
-
-### Step 4 — Diagnose, Verify & Launch
-```bash
+# 3. Run diagnostics / optional real-inference smoke test, then launch
 ./engine/ComfyUI/.venv/bin/python scripts/doctor.py
+./engine/ComfyUI/.venv/bin/python app/server.py --smoke-test
 ./engine/ComfyUI/.venv/bin/python app/server.py --open-browser
 ```
 
+Drop custom `.safetensors` checkpoints into `engine/ComfyUI/models/checkpoints/` and SDXL or Wan 2.2 Motion LoRAs into `engine/ComfyUI/models/loras/` (or link an external folder via `--extra-models-dir <path>`).
+
 ---
 
-## Programmatic HTTP API (For AI Coding Agents & Local Scripts)
+## Programmatic HTTP API (For AI Coding Agents & Scripts)
 
-Agents that run `--unattended` install can also drive image and video generation directly over localhost JSON HTTP (`http://127.0.0.1:7865`). All `POST` endpoints require `Content-Type: application/json` (omit browser `Origin` headers from CLI scripts; if launched with `--require-auth` or `STUDIO_API_TOKEN`, pass `Authorization: Bearer <token>`).
+Agents that run `--unattended` setup can drive generation over localhost JSON HTTP (`http://127.0.0.1:7865`). All `POST` calls require `Content-Type: application/json` (omit browser `Origin` headers from CLI scripts; pass `Authorization: Bearer <STUDIO_API_TOKEN>` when `--require-auth` is enabled).
 
 | Endpoint | Method | Purpose |
 | :--- | :--- | :--- |
-| `/api/status` | `GET` | GPU readiness, installed checkpoints & LoRAs, active `output_dir`, recent jobs, and gallery list. |
-| `/api/generate-image` | `POST` | Enqueue SDXL / Illustrious / ControlNet / Img2Img generation -> returns `{"ok": true, "job": {"id": "..."}}`. |
-| `/api/generate-video` | `POST` | Enqueue Wan 2.2 14B/5B animation (`source_image_path`, `source_image_b64`, or `extend_video_path`) -> returns `job`. |
-| `/api/job?id=<job_id>` | `GET` | Poll a single job (`status`: `queued` \| `running` \| `done` \| `error` \| `cancelled`, `step`, `total_steps`, `outputs`). |
-| `/api/file?path=<abs_path>` | `GET` | Download/stream a generated `.png` or `.mp4` inside `output_dir` (supports HTTP `Range`). |
-| `/api/cancel-job` | `POST` | Cancel a running or queued job (`{"job_id": "<job_id>"}`). |
+| `/api/status` | `GET` | GPU readiness, checkpoints, LoRAs, active `output_dir`, `extra_model_dir`, recent jobs, and gallery. |
+| `/api/generate-image` | `POST` | Enqueue SDXL / Illustrious / ControlNet / Img2Img job (`embed_recipe: false` for clean PNG) -> returns `job`. |
+| `/api/generate-video` | `POST` | Enqueue Wan 2.2 14B/5B video job (`source_image_path`, `source_image_b64`, or `extend_video_path`) -> returns `job`. |
+| `/api/job?id=<job_id>` | `GET` | Poll single job (`status`: `queued` \| `running` \| `done` \| `error` \| `cancelled`, `progress`, `outputs`). |
+| `/api/file?path=<abs_path>` | `GET` | Stream/download generated `.png` or `.mp4` inside `output_dir` (supports HTTP `Range`). |
+| `/api/cancel-job` | `POST` | Cancel running or queued job (`{"job_id": "<job_id>"}`). |
 
 ```bash
-# 1. Submit an image job
+# 1. Submit an image job (explicit count: 1 generates one image containing two knights)
 curl -s http://127.0.0.1:7865/api/generate-image \
   -H "Content-Type: application/json" \
-  -d '{"prompt":"2 anime knights under neon rain","preset":"anime_illustration","aspect":"portrait","seed":42}'
+  -d '{"prompt":"2 anime knights clashing under neon rain","preset":"anime_illustration","count":1,"aspect":"portrait","seed":42}'
 
-# 2. Poll job status until "status": "done" (outputs contains absolute file paths in output_dir)
+# 2. Poll until "status": "done"
 curl -s "http://127.0.0.1:7865/api/job?id=<JOB_ID>"
 
-# 3. Fetch the generated PNG (or pass its path as source_image_path to /api/generate-video)
+# 3. Fetch the generated PNG
 curl -s "http://127.0.0.1:7865/api/file?path=<URL_ENCODED_OUTPUT_PATH>" --output result.png
 ```
 
@@ -185,38 +155,38 @@ curl -s "http://127.0.0.1:7865/api/file?path=<URL_ENCODED_OUTPUT_PATH>" --output
 
 ## Security & Threat Model Summary
 
-Full details live in **[SECURITY.md](SECURITY.md)**. By default the server binds strictly to loopback (`127.0.0.1:7865`) with zero-config convenience for single-user desktops:
+Full details are in **[SECURITY.md](SECURITY.md)**. By default the server binds only to loopback (`127.0.0.1:7865`) with zero-config convenience for single-user PCs:
 
-| Layer / Boundary | What Is Protected (Blocked) | What Is NOT Protected in Default Mode (Limits) | How to Lock Down Shared / Remote Hosts |
+| Boundary | Protected Against | Not Protected in Default Mode | How to Lock Down Shared / Remote Hosts |
 | :--- | :--- | :--- | :--- |
-| **Network & Local Process Boundary** (`127.0.0.1:7865`, no auth by default) | Off-machine LAN/WAN traffic cannot connect directly to `127.0.0.1`. | **Any local process, local container on host networking, or other OS user on the same machine** can call the HTTP API and drive GPU jobs. | Launch with **`--require-auth`** (or set `STUDIO_API_TOKEN`) so every API & media call requires Bearer or `HttpOnly; SameSite=Strict` session auth. |
-| **Browser & Web Guards** (`Host`, `Origin`, `Sec-Fetch-Site`, strict CSP) | Blocks malicious websites open in your browser from CSRF-driving `POST` endpoints, blocks **DNS rebinding** via loopback `Host` allowlisting, and blocks inline XSS via `default-src 'none'; script-src 'self'; style-src 'self'`. | Does **not** authenticate non-browser local processes (which send no `Origin` header), and **never** makes it safe to expose port `7865` raw on `0.0.0.0` or an unauthenticated reverse proxy. | **Never expose raw port 7865 publicly.** If tunneling remotely, enable `--require-auth` and place behind an authenticated TLS proxy (Tailscale / Caddy / Nginx). |
-| **Filesystem & Model Weights** (`output_dir` confinement + SHA-256 `.safetensors`) | `/api/file`, `/api/delete-file`, `/api/recipe`, and `/api/extract-last-frame` cannot read or delete outside `output_dir`; system/repo roots are rejected; pinned packs use safe `.safetensors`. | Manually dropping an untrusted legacy **`.ckpt`** file into `models/checkpoints/` executes Python `pickle` on load. | Only load **`.safetensors`** community checkpoints and LoRAs. |
+| **Localhost Network** (`127.0.0.1:7865`, no auth by default) | Direct LAN/WAN connections cannot reach `127.0.0.1`. | Any local process, host-network container, or other OS user on the same machine can call the API (up to 64 pending jobs). | Pass **`--require-auth`** (or set `STUDIO_API_TOKEN`) to require Bearer or `HttpOnly; SameSite=Strict` cookie auth. |
+| **Browser Guards** (`Host`, `Origin`, `Sec-Fetch-Site`, strict CSP) | Blocks cross-site browser CSRF `POST` abuse, DNS rebinding (`Host` allowlist), and inline XSS (`script-src 'self'; style-src 'self'`). | Does not authenticate non-browser local CLI processes and does not make port `7865` safe to expose raw on `0.0.0.0`. | Never expose port `7865` raw publicly; combine `--require-auth` with an authenticated TLS proxy (Tailscale / Caddy / Nginx). |
+| **Filesystem & Weights** (`output_dir` confinement + `.safetensors`) | `/api/file`, `/api/delete-file`, `/api/recipe`, and `/api/extract-last-frame` are confined strictly to `output_dir`; pinned packs use `.safetensors`. | Loading an untrusted legacy **`.ckpt`** file executes Python `pickle`. | Only load **`.safetensors`** community checkpoints and LoRAs. |
 
 ---
 
 ## Known Limitations
 
-- **Wan 2.2 14B Offload Speed & RAM Peaks on 16 GB GPUs:** Running a 14B-parameter High-Noise + Low-Noise video model in 16 GB VRAM works by offloading Stage 1 to system RAM before loading Stage 2. Expect **~45–65s** (4 steps) or **~80–115s** (8 steps) per 5-second `480×832` clip on an RTX 4080/5080, and ensure **32 GB system RAM** (or a Windows System-Managed Pagefile with 25+ GB free disk) so stage swaps do not hit host-RAM OOM.
-- **Initial Download Duration:** `--pack recommended` / `recommended-illustrious` downloads **~44.7 GB**. On gigabit fiber that takes ~6–15 minutes; on 100 Mbps broadband expect ~60–75 minutes. Downloads verify SHA-256 per file and resume cleanly if interrupted.
-- **Long Chained Video Drift (`>15–20s`):** Multi-segment chaining (`2–12` segments) feeds the final RGB frame of segment $N$ into segment $N+1$. Across 6–12 segments (`30–60s`), progressive contrast/saturation and facial-detail drift accumulate — `1–3` segments (`5–15s`) produce the cleanest quality.
-- **VRAM Peaks During Stacked Pro Modes:** Combining high batch counts (`4–8`) + `ControlNet Union` + `Img2Img Remix` simultaneously can peak near `11–12 GB` VRAM. On 8–10 GB cards, generate `1–2` images per batch.
-- **WSL2 Virtual Disk & `/mnt/c` I/O Caveats:** In WSL2, clone the repo inside the native Linux filesystem (`~/local-ai-studio`), **not** `/mnt/c/...` (9P cross-OS mount slows 14 GB `.safetensors` loads by 5–10×), and ensure your WSL2 `ext4.vhdx` virtual disk cap has headroom for 45+ GB packs.
-- **Seed Reproducibility Across Different CUDA / GPU Hardware:** Fixing `seed` is deterministic on the same GPU, driver, and PyTorch CUDA build, but floating-point atomic ordering differs across GPU architectures (e.g., Ada vs. Blackwell) and CUDA versions.
+- **Wan 2.2 14B 16 GB offload speed & system RAM:** Fitting High-Noise + Low-Noise 14B experts in 16 GB VRAM swaps Stage 1 to host RAM before Stage 2. Expect **~45–65s** (4 steps) or **~80–115s** (8 steps) per 5s `480×832` clip on an RTX 4080/5080, and ensure **32 GB system RAM** (or a Windows System-Managed Pagefile with 25+ GB free disk).
+- **Initial download size:** `--pack recommended` / `recommended-illustrious` is **~44.7 GB** (~6–15 min on gigabit fiber, ~60–75 min on 100 Mbps broadband; resumable on interrupt).
+- **Long chained video drift (`>15–20s`):** Multi-segment chaining feeds the last RGB frame of segment $N$ into segment $N+1$, so color/detail drift builds up across 6–12 segments; 1–3 segments (`5–15s`) stay sharpest.
+- **8–10 GB VRAM peaks:** Stacking batch counts `4–8` + `ControlNet Union` + `Img2Img Remix` simultaneously can peak around `11–12 GB` VRAM; keep batch size at `1–2` on 8–10 GB GPUs.
+- **WSL2 disk & `/mnt/c` I/O:** Clone inside native Linux ext4 (`~/local-ai-studio`), not `/mnt/c/...` (slow 9P mount), and check your WSL2 `ext4.vhdx` size cap before downloading 45 GB packs.
+- **Cross-GPU seed variance:** Fixed seeds reproduce on the same GPU + CUDA build, not bit-for-bit across different GPU architectures.
 
 ---
 
-## Self-Serve Troubleshooting & Common Failure Modes
+## Self-Serve Troubleshooting
 
-Run **`python scripts/doctor.py`** (or click **Doctor** in the top bar of the Web UI) first — it checks every item below automatically.
+Run **`python scripts/doctor.py`** (or click **Doctor** in the top bar) first — it checks all items below automatically.
 
-| Symptom / Failure Mode | Root Cause | Fix |
+| Symptom | Cause | Fix |
 | :--- | :--- | :--- |
-| **`Out of GPU VRAM` during Wan 2.2 14B video** | <16 GB VRAM, browser/game holding 3–4 GB VRAM, or <24 GB system RAM/pagefile. | Close heavy GPU apps, choose **49 frames** or **Wan 2.2 5B TI2V**, and enable Windows System-Managed Pagefile. |
-| **GPU Pill says `CPU Fallback` on an NVIDIA PC** | Old NVIDIA driver or CPU-only PyTorch wheel installed. | Update your NVIDIA driver, then re-run `uv run --python 3.12 scripts/install_engine.py --cuda auto`. |
-| **`Corrupted or Truncated Model File` / `SafetensorError`** | Interrupted download or full disk mid-download. | Run `python scripts/download_models.py --verify` (`--checksum` for full SHA-256), then re-run `--pack <name>` to repair. |
-| **`Port 7865 is unavailable`** | Another app is using `7865` (if Studio is already running, `LAUNCH_STUDIO` opens it). | Launch with `--port 7866` or `STUDIO_PORT=7866`. |
-| **`Output Folder Permission Blocked` on Windows** | Windows Defender *Controlled Folder Access* blocking `Pictures`. | Pick a folder outside `Pictures` (e.g. `C:\LocalAIStudio\Outputs`) in the Output Folder bar. |
+| **`Out of GPU VRAM` during Wan 14B** | <16 GB VRAM, browser/game holding VRAM, or <24 GB RAM/pagefile. | Close GPU apps, pick **49 frames** or **Wan 2.2 5B**, and enable Windows System-Managed Pagefile. |
+| **GPU Pill says `CPU Fallback` on NVIDIA PC** | Old NVIDIA driver or CPU-only PyTorch wheel. | Update NVIDIA driver, then re-run `uv run --python 3.12 scripts/install_engine.py --cuda auto`. |
+| **`Corrupted Model File` / `SafetensorError`** | Interrupted download or full disk. | Run `python scripts/download_models.py --verify`, then re-run `--pack <name>` to repair. |
+| **`Port 7865 is unavailable`** | Another app owns `7865`. | Launch with `--port 7866` or `STUDIO_PORT=7866`. |
+| **`Output Folder Permission Blocked` (Windows)** | Controlled Folder Access blocking `Pictures`. | Pick a folder outside `Pictures` (e.g. `C:\LocalAIStudio\Outputs`) in the Output Folder bar. |
 
 ---
 
@@ -224,38 +194,30 @@ Run **`python scripts/doctor.py`** (or click **Doctor** in the top bar of the We
 
 ```text
 local-ai-studio/
-├── INSTALL_1CLICK.bat          # 1-Click Windows installer (interactive & --unattended modes)
-├── LAUNCH_STUDIO.bat           # 1-Click Windows launcher
-├── install.sh / launch.sh      # 1-Click Linux / WSL2 / macOS installer & launcher
-├── engine-manifest.json        # Pinned ComfyUI commit + model revisions, sizes, SHA-256s & licenses
-├── requirements-lock.txt       # Pinned cross-platform Python dependency versions
-├── pyproject.toml              # Ruff linter & pytest project configuration
-├── SECURITY.md                 # Full localhost threat model & --require-auth guide
-├── CONTRIBUTING.md             # Module guide, invariants & headless test instructions
-├── CHANGELOG.md                # Release history
-├── LICENSE                     # GNU GPL-3.0
+├── INSTALL_1CLICK.bat / LAUNCH_STUDIO.bat   # Windows 1-click installer & launcher
+├── install.sh / launch.sh                   # Linux / WSL2 / macOS installer & launcher
+├── engine-manifest.json                     # Pinned ComfyUI commit + model revisions, sizes, SHA-256s & licenses
+├── requirements-lock.txt / pyproject.toml   # Locked Python packages + Ruff & Pytest config
+├── SECURITY.md / CONTRIBUTING.md            # Threat model, module guide & test instructions
+├── CHANGELOG.md / LICENSE                   # Release history & GNU GPL-3.0
 ├── app/
-│   ├── server.py               # Hardened HTTP server, strict CSP, auth, /api/job & CLI entrypoint
-│   ├── config.py               # Manifest/settings loader, presets, safety & runtime licenses
-│   ├── prompt_parser.py        # Natural-language prompt parser
-│   ├── diagnostics.py          # Doctor health checks & actionable exception translator
-│   ├── worker.py               # Single-GPU SDXL / ControlNet / Remix / Wan 2.2 worker
-│   ├── preprocessors.py        # Offline-first CPU DWPose ONNX, Depth-Anything-V2 & Canny
-│   ├── index.html              # Semantic HTML shell (zero inline JS/CSS)
-│   └── static/                 # External app.css & app.js (strict CSP compliant)
-├── docs/                       # UI screenshot, 4-stage workflow strip & Wan 2.2 demo GIF
-├── scripts/
-│   ├── install_engine.py       # Pinned ComfyUI + uv CUDA auto-detect installer
-│   ├── download_models.py      # SHA-256 pack downloader, verifier & --prune disk reclaimer
-│   └── doctor.py               # Standalone environment & model diagnostic CLI
-└── tests/                      # Automated unit, supply-chain & HTTP security test suite (pytest)
+│   ├── server.py                            # HTTP server, strict CSP, auth, /api/job, --self-test & --smoke-test
+│   ├── config.py                            # Manifest/settings, external model library resolver & runtime licenses
+│   ├── prompt_parser.py                     # Natural-language parser + literal Raw mode
+│   ├── diagnostics.py                       # Doctor checks & actionable error translator
+│   ├── worker.py                            # Single-GPU SDXL / ControlNet / Remix / Wan 2.2 queue worker
+│   ├── preprocessors.py                     # Offline CPU DWPose ONNX, Depth-Anything-V2 & Canny
+│   └── index.html + static/                 # Zero-inline-script HTML, app.css & app.js
+├── docs/                                    # UI screenshot, 4-stage workflow strip & Wan 2.2 demo GIF
+├── scripts/                                 # install_engine.py, download_models.py (--recommend / --prune), doctor.py
+└── tests/                                   # Automated unit, queue, supply-chain & security test suite
 ```
 
 ---
 
 ## Credits, Licenses & Responsible Use
 
-- **Repository Code:** Licensed under **GNU GPL-3.0** ([LICENSE](LICENSE)), matching [ComfyUI](https://github.com/Comfy-Org/ComfyUI) (GPL-3.0). Runtime license details for all active components and user-added checkpoints/LoRAs are also viewable anytime via the **Licenses** button inside the Web UI (`GET /api/licenses`).
+- **Repository Code:** Licensed under **GNU GPL-3.0** ([LICENSE](LICENSE)), matching [ComfyUI](https://github.com/Comfy-Org/ComfyUI) (GPL-3.0). Runtime licenses for all active components and linked checkpoints/LoRAs are also viewable anytime via the **Licenses** button in the Web UI (`GET /api/licenses`).
 - **Upstream Model & Preprocessor Licenses** *(downloaded on demand from Hugging Face — zero weights are redistributed in this repo)*:
   - [Wan 2.2](https://huggingface.co/Comfy-Org/Wan_2.2_ComfyUI_Repackaged) & [LightX2V](https://github.com/ModelTC/lightx2v) — Apache-2.0
   - [ControlNet Union SDXL 1.0 ProMax](https://huggingface.co/xinsir/controlnet-union-sdxl-1.0) — Apache-2.0

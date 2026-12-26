@@ -154,6 +154,70 @@ class SupplyChainAndDiagnosticsTests(unittest.TestCase):
             self.assertFalse((hf_cache / "models--stabilityai--stable-diffusion-xl-base-1.0").exists())
             self.assertTrue(custom_ckpt.is_file())
 
+    def test_shared_repo_hardlink_prune_and_external_link_accounting(self):
+        import os
+
+        synthetic_manifest = {
+            "packs": {
+                "pack-5b": {
+                    "files": [
+                        {"repo": "org/shared-wan", "remote": "shared_umt5.safetensors", "local": "text_encoders/shared_umt5.safetensors"},
+                        {"repo": "org/shared-wan", "remote": "wan_5b.safetensors", "local": "diffusion_models/wan_5b.safetensors"},
+                    ]
+                },
+                "pack-14b": {
+                    "files": [
+                        {"repo": "org/shared-wan", "remote": "shared_umt5.safetensors", "local": "text_encoders/shared_umt5.safetensors"},
+                        {"repo": "org/shared-wan", "remote": "wan_14b.safetensors", "local": "diffusion_models/wan_14b.safetensors"},
+                    ]
+                },
+            },
+            "transformers_models": {},
+        }
+        with tempfile.TemporaryDirectory() as td:
+            tp = Path(td)
+            models_dir = tp / "models"
+            (models_dir / "text_encoders").mkdir(parents=True)
+            (models_dir / "diffusion_models").mkdir(parents=True)
+            blobs_dir = tp / "hf_hub" / "models--org--shared-wan" / "blobs"
+            blobs_dir.mkdir(parents=True)
+
+            b_shared = blobs_dir / "blob_shared"
+            b_5b = blobs_dir / "blob_5b"
+            b_14b = blobs_dir / "blob_14b"
+            b_shared.write_bytes(b"S" * 4096)
+            b_5b.write_bytes(b"F" * 2048)
+            b_14b.write_bytes(b"X" * 8192)
+
+            os.link(str(b_shared), str(models_dir / "text_encoders" / "shared_umt5.safetensors"))
+            os.link(str(b_5b), str(models_dir / "diffusion_models" / "wan_5b.safetensors"))
+            os.link(str(b_14b), str(models_dir / "diffusion_models" / "wan_14b.safetensors"))
+
+            # Prune pack-14b while pack-5b stays installed:
+            # wan_14b + its hardlinked blob_14b must BOTH be deleted (8192 confirmed bytes freed),
+            # while shared_umt5 and wan_5b remain untouched!
+            res = download_models.prune_packs(
+                ["pack-14b"], synthetic_manifest, models_dir=models_dir, hf_cache_dir=tp / "hf_hub", dry_run=False
+            )
+            self.assertEqual(res["reclaimed_bytes"], 8192)
+            self.assertEqual(res["still_linked_bytes"], 0)
+            self.assertFalse((models_dir / "diffusion_models" / "wan_14b.safetensors").exists())
+            self.assertFalse(b_14b.exists())
+            self.assertTrue((models_dir / "text_encoders" / "shared_umt5.safetensors").is_file())
+            self.assertTrue(b_shared.is_file())
+            self.assertTrue((models_dir / "diffusion_models" / "wan_5b.safetensors").is_file())
+            self.assertTrue(b_5b.is_file())
+
+            # Now test external 3rd hardlink: confirmed reclaimed bytes must be 0, still_linked_bytes == 2048
+            ext_link = tp / "external_copy_5b.safetensors"
+            os.link(str(b_5b), str(ext_link))
+            res_ext = download_models.prune_packs(
+                ["pack-5b"], synthetic_manifest, models_dir=models_dir, hf_cache_dir=tp / "hf_hub", dry_run=False
+            )
+            self.assertEqual(res_ext["reclaimed_bytes"], 4096)  # shared_umt5 freed completely
+            self.assertEqual(res_ext["still_linked_bytes"], 2048)  # wan_5b still held by ext_link
+            self.assertTrue(ext_link.is_file())
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -2,6 +2,19 @@
 
 All notable changes to **Free, Local & Uncensored AI Studio** are documented in this file.
 
+## [0.2.2] - 2026-12-25
+
+### Core Fixes (Queue, Prompt Parser & Hardlink Disk Reclamation)
+- **Pending Job Queue Protection (`app/worker.py`, `app/server.py`):** History eviction (`MAX_JOB_HISTORY = 30`) now evicts **terminal jobs only** (`done`, `error`, `cancelled`) and never drops `queued` or `running` jobs, with an explicit `MAX_PENDING_JOBS = 64` capacity guard returning HTTP `429`.
+- **Smarter Prompt Parser + Literal `Raw` Mode (`app/prompt_parser.py`):** Subject quantities (`"2 knights fighting each other"`, `"3 girls sitting on a bench"`) are preserved as `1` image rather than hijacked as batch counts; explicit `"portrait"` beats `"cinematic"` / `"background"` keywords (`"A cinematic portrait"` -> `portrait`); and `Raw Prompt` mode now passes prompts through 100% literally with zero rewriting.
+- **Per-File Hardlink-Aware `--prune` (`scripts/download_models.py`):** Upgraded `--prune` to remove per-file Hugging Face snapshot symlinks + blobs and verify OS link counts (`st_nlink`) so shared repositories (such as `Wan 2.2 5B` + `14B`) actually free disk blocks and report confirmed vs. still-linked bytes accurately.
+
+### Onboarding, Privacy & Verification
+- **Hardware-Aware Installer Defaults:** Added `scripts/download_models.py --recommend` / `--recommend-choice` and updated `INSTALL_1CLICK.bat` and `install.sh` to suggest safe defaults from detected GPU VRAM, RAM, and free disk space (and reject invalid menu typos).
+- **Existing ComfyUI / Forge Model Library Linking:** Link any existing `ComfyUI`, `Forge`, or external checkpoints/LoRAs directory via `--extra-models-dir`, `STUDIO_EXTRA_MODELS_DIR`, `/api/set-extra-models`, or the **Pro Studio Controls** drawer without copying weights.
+- **Metadata-Free Clean PNG Export & `--smoke-test`:** Added a toggle (`embed_recipe: false`) to export clean PNGs without embedded prompt/seed metadata, added `app/server.py --smoke-test` for real 8-step GPU inference verification, and fixed split `bash -n` syntax checks in CI.
+- **README Overhaul:** Rewrote the opening and hierarchy in plain developer language with Quick Install and external model linking up front.
+
 ## [0.2.1] - 2026-12-25
 
 ### Models, Disk Reclamation & Agent HTTP API

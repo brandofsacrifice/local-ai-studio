@@ -63,25 +63,32 @@ fi
 
 if [[ -z "$PACK_ARG" && "$UNATTENDED" -eq 0 ]]; then
   echo
-  echo "[Step 2/3] Choose which model pack to download from HuggingFace:"
+  echo "[Step 2/3] Detecting your GPU, VRAM, and free disk space..."
+  "$VENV_PY" scripts/download_models.py --recommend || true
+  DEF_CHOICE="$("$VENV_PY" scripts/download_models.py --recommend-choice 2>/dev/null || echo 1)"
+  [[ -z "$DEF_CHOICE" ]] && DEF_CHOICE="1"
+  echo
+  echo "Choose which model pack to download from HuggingFace:"
   echo "  [1] Recommended Full Pack (SDXL Base + ControlNet Pose/Depth + Wan 2.2 14B I2V) [~44.7 GB, 16GB+ VRAM]"
   echo "  [2] Uncensored Anime Full Pack (Illustrious-XL + ControlNet + Wan 2.2 14B I2V) [~44.7 GB, 16GB+ VRAM]"
   echo "  [3] Video Upgrade Only (Wan 2.2 14B I2V + LightX2V 4-Step) [~35.4 GB, 16GB+ VRAM]"
   echo "  [4] Lightweight / 12GB VRAM Pack (SDXL Base + ControlNet + Wan 2.2 5B TI2V) [~26.1 GB]"
-  echo "  [5] Image + ControlNet Only (No Video Models) [~9.2 GB]"
-  echo "  [6] Skip downloads for now (bring your own checkpoints / LoRAs)"
+  echo "  [5] Image + ControlNet Only (No Video Models) [~9.2 GB, 8GB+ VRAM]"
+  echo "  [6] Skip downloads for now (bring or link your own checkpoints / LoRAs)"
   echo
-  read -r -p "Enter choice [1-6] (default 1): " CHOICE
-  CHOICE="${CHOICE:-1}"
-  case "$CHOICE" in
-    1) PACK_ARG="recommended" ;;
-    2) PACK_ARG="recommended-illustrious" ;;
-    3) PACK_ARG="video-14b" ;;
-    4) PACK_ARG="light" ;;
-    5) PACK_ARG="image-only" ;;
-    6) PACK_ARG="skip" ;;
-    *) PACK_ARG="recommended" ;;
-  esac
+  while [[ -z "$PACK_ARG" ]]; do
+    read -r -p "Enter choice [1-6] (hardware default $DEF_CHOICE): " CHOICE
+    CHOICE="${CHOICE:-$DEF_CHOICE}"
+    case "$CHOICE" in
+      1) PACK_ARG="recommended" ;;
+      2) PACK_ARG="recommended-illustrious" ;;
+      3) PACK_ARG="video-14b" ;;
+      4) PACK_ARG="light" ;;
+      5) PACK_ARG="image-only" ;;
+      6) PACK_ARG="skip" ;;
+      *) echo "[WARN] Invalid selection '$CHOICE'. Please enter a number from 1 to 6." ;;
+    esac
+  done
 fi
 
 if [[ "$PACK_ARG" == "skip" ]]; then
