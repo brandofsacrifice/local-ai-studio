@@ -36,8 +36,12 @@
 5. **Memory / Payload Denial of Service:**
    - *Defense:* JSON request bodies are capped at `64 MB` (`413`), Pillow `MAX_IMAGE_PIXELS` is capped at `64 MP`, completed job history evicts base64 image payloads immediately, and `/api/file` streams `64 KB` slices instead of loading full MP4s into memory.
 
-6. **Supply-Chain & Model Drift:**
-   - *Defense:* `engine-manifest.json` pins the exact tested ComfyUI git commit SHA plus immutable 40-char Hugging Face commit `revision` SHAs, exact `size_bytes`, and cryptographic **SHA-256** digests for all downloadable model packs. `requirements-lock.txt` pins cross-platform Python package versions.
+6. **Supply-Chain, Model Ledger & Wheel Artifact Integrity:**
+   - *Model Integrity States:* `engine-manifest.json` pins the tested ComfyUI git commit SHA plus immutable 40-char Hugging Face commit `revision` SHAs, exact `size_bytes`, and cryptographic **SHA-256** digests for all managed model packs. `scripts/download_models.py` computes full SHA-256 on download (and during `--verify --checksum`) and persists size+mtime-bound receipts in `engine/ComfyUI/models/.verified_sha256.json`. Both `download_models.py` and `Doctor` explicitly distinguish **`SHA-256 verified`** files from **`Header-valid (SHA-256 unverified)`** files and **`User-supplied (unpinned)`** checkpoints so fast `<1ms` startup checks never overclaim cryptographic verification.
+   - *Dependency Pinning vs. Wheel Artifact Integrity vs. Provenance:*
+     - **Version Pinning (`requirements.in` / `requirements-lock.txt`):** Locks exact `package==version` across Windows, Linux, and macOS so upstream releases do not silently alter runtime behavior.
+     - **PyPI Artifact Integrity (`--require-hashes`):** `requirements-lock.txt` embeds universal wheel and sdist `sha256` digests compiled via `uv pip compile`, and `scripts/install_engine.py` installs with `uv pip install --require-hashes --no-deps` followed by `uv pip check`, aborting if any PyPI artifact byte differs from the locked digest.
+     - **PyTorch Hardware Index Boundary & Provenance Note:** Because `torch`, `torchvision`, and `torchaudio` must match the user's detected CUDA driver (`cu130` / `cu128` / `cu126` / `cu124` / `cpu` / macOS `pypi`), they are installed first over HTTPS from `https://download.pytorch.org/whl/<tag>` within the manifest's `version_spec` (`>=2.7,<2.13`). Note that SHA-256 lockfile hashes guarantee byte-for-byte artifact reproducibility, not independent upstream source-code audits of third-party PyPI publishers.
 
 ---
 

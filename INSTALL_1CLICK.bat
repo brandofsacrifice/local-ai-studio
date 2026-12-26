@@ -10,7 +10,7 @@ set "CUDA_ARG=auto"
 if "%~1"=="" goto args_done
 if /I "%~1"=="--unattended" (
     set "UNATTENDED=1"
-    if "!PACK_ARG!"=="" set "PACK_ARG=recommended"
+    if "!PACK_ARG!"=="" set "PACK_ARG=auto"
     shift
     goto parse_args
 )
@@ -33,7 +33,7 @@ if /I "%~1"=="--cuda" (
     goto parse_args
 )
 if /I "%~1"=="--help" (
-    echo Usage: INSTALL_1CLICK.bat [--unattended] [--pack recommended^|recommended-illustrious^|light^|image-only^|image-illustrious^|video-14b^|video-5b^|skip] [--cuda auto^|cu130^|cu128^|cu126^|cu124^|cpu]
+    echo Usage: INSTALL_1CLICK.bat [--unattended] [--pack auto^|recommended^|recommended-illustrious^|light^|image-only^|image-illustrious^|video-14b^|video-5b^|skip] [--cuda auto^|cu130^|cu128^|cu126^|cu124^|cpu]
     exit /b 0
 )
 shift
@@ -123,16 +123,16 @@ if not "!PACK_ARG!"=="" (
 )
 
 echo.
-echo [Step 2/3] Detecting your GPU, VRAM, and free disk space...
+echo [Step 2/3] Detecting your GPU, VRAM, System RAM, and free disk space...
 "%VENV_PY%" scripts\download_models.py --recommend
-set "DEF_CHOICE=1"
+set "DEF_CHOICE=6"
 for /f "usebackq delims=" %%R in (`"%VENV_PY%" scripts\download_models.py --recommend-choice`) do set "DEF_CHOICE=%%R"
 echo.
 echo Choose which model pack to download from HuggingFace:
-echo   [1] Recommended Full Pack (SDXL Base + ControlNet Pose/Depth + Wan 2.2 14B I2V) [~44.7 GB, 16GB+ VRAM]
-echo   [2] Uncensored Anime Full Pack (Illustrious-XL + ControlNet + Wan 2.2 14B I2V) [~44.7 GB, 16GB+ VRAM]
-echo   [3] Video Upgrade Only (Wan 2.2 14B I2V + LightX2V 4-Step) [~35.4 GB, 16GB+ VRAM]
-echo   [4] Lightweight / 12GB VRAM Pack (SDXL Base + ControlNet + Wan 2.2 5B TI2V) [~26.1 GB]
+echo   [1] Recommended Full Pack (SDXL Base + ControlNet Pose/Depth + Wan 2.2 14B I2V) [~44.7 GB, 16GB+ VRAM ^& 32GB+ RAM]
+echo   [2] Uncensored Anime Full Pack (Illustrious-XL + ControlNet + Wan 2.2 14B I2V) [~44.7 GB, 16GB+ VRAM ^& 32GB+ RAM]
+echo   [3] Video Upgrade Only (Wan 2.2 14B I2V + LightX2V 4-Step) [~35.4 GB, 16GB+ VRAM ^& 32GB+ RAM]
+echo   [4] Lightweight / 12GB VRAM Pack (SDXL Base + ControlNet + Wan 2.2 5B TI2V) [~26.1 GB, 12GB+ VRAM ^& 16GB+ RAM]
 echo   [5] Image + ControlNet Only (No Video Models) [~9.2 GB, 8GB+ VRAM]
 echo   [6] Skip downloads for now (I will bring or link my own checkpoints / LoRAs)
 echo.

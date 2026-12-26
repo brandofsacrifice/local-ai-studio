@@ -18,6 +18,7 @@ import shutil
 import struct
 import subprocess
 import sys
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Set, Tuple
 
@@ -25,8 +26,17 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 MANIFEST_PATH = REPO_ROOT / "engine-manifest.json"
 COMFY_DIR = REPO_ROOT / "engine" / "ComfyUI"
 MODELS_DIR = COMFY_DIR / "models"
+SHA256_LEDGER_FILENAME = ".verified_sha256.json"
 MAX_SAFETENSORS_HEADER = 100 * 1024 * 1024
 HASH_CHUNK_BYTES = 8 * 1024 * 1024
+
+# Single source of truth for hardware pack thresholds (VRAM + host RAM + free disk headroom).
+# Physical 32 GB RAM typically reports 27.8-31.9 GB to the OS after BIOS/iGPU reservation; 16 GB reports 15.1-15.9 GB.
+HARDWARE_TIERS: Dict[str, Dict[str, float]] = {
+    "recommended": {"min_vram_gb": 15.0, "min_ram_gb": 27.0, "min_free_disk_gb": 60.0},
+    "light": {"min_vram_gb": 11.0, "min_ram_gb": 14.5, "min_free_disk_gb": 35.0},
+    "image-only": {"min_vram_gb": 6.0, "min_ram_gb": 11.0, "min_free_disk_gb": 15.0},
+}
 
 
 def load_manifest() -> Dict[str, Any]:
@@ -89,30 +99,141 @@ def verify_safetensors_integrity(path: Path) -> Tuple[bool, str]:
         return False, f"header parse error: {exc}"
 
 
+def _ledger_key(path: Path, models_dir: Path) -> str:
+    try:
+        return path.resolve().relative_to(models_dir.resolve()).as_posix()
+    except ValueError:
+        return path.name
+
+
+def load_sha256_ledger(models_dir: Path = MODELS_DIR) -> Dict[str, Dict[str, Any]]:
+    fp = models_dir / SHA256_LEDGER_FILENAME
+    if not fp.is_file():
+        return {}
+    try:
+        raw = json.loads(fp.read_text(encoding="utf-8"))
+        if isinstance(raw, dict) and isinstance(raw.get("files"), dict):
+            return {str(k): v for k, v in raw["files"].items() if isinstance(v, dict)}
+    except Exception:
+        pass
+    return {}
+
+
+def _save_sha256_ledger(entries: Dict[str, Dict[str, Any]], models_dir: Path = MODELS_DIR) -> None:
+    try:
+        models_dir.mkdir(parents=True, exist_ok=True)
+        fp = models_dir / SHA256_LEDGER_FILENAME
+        tmp = models_dir / f".tmp_{SHA256_LEDGER_FILENAME}"
+        tmp.write_text(json.dumps({"version": 1, "files": entries}, indent=2, sort_keys=True), encoding="utf-8")
+        os.replace(str(tmp), str(fp))
+    except Exception:
+        pass
+
+
+def record_sha256_receipt(path: Path, sha256_hex: str, models_dir: Path = MODELS_DIR) -> None:
+    if not path.is_file():
+        return
+    try:
+        st = path.stat()
+        key = _ledger_key(path, models_dir)
+        entries = load_sha256_ledger(models_dir)
+        entries[key] = {
+            "size_bytes": int(st.st_size),
+            "mtime_ns": int(getattr(st, "st_mtime_ns", int(st.st_mtime * 1e9))),
+            "sha256": sha256_hex.lower(),
+            "verified_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        }
+        _save_sha256_ledger(entries, models_dir)
+    except Exception:
+        pass
+
+
+def remove_sha256_receipt(path: Path, models_dir: Path = MODELS_DIR) -> None:
+    entries = load_sha256_ledger(models_dir)
+    if not entries:
+        return
+    key = _ledger_key(path, models_dir)
+    if key in entries:
+        entries.pop(key, None)
+        _save_sha256_ledger(entries, models_dir)
+
+
+def has_valid_sha256_receipt(path: Path, expected_sha256: str, models_dir: Path = MODELS_DIR) -> bool:
+    if not path.is_file() or not expected_sha256:
+        return False
+    try:
+        st = path.stat()
+        mtime_ns = int(getattr(st, "st_mtime_ns", int(st.st_mtime * 1e9)))
+    except OSError:
+        return False
+    entry = load_sha256_ledger(models_dir).get(_ledger_key(path, models_dir))
+    if not isinstance(entry, dict):
+        return False
+    return (
+        int(entry.get("size_bytes", -1)) == int(st.st_size)
+        and int(entry.get("mtime_ns", -1)) == mtime_ns
+        and str(entry.get("sha256", "")).lower() == expected_sha256.lower()
+    )
+
+
+def inspect_model_file(
+    path: Path,
+    min_bytes: int = 1,
+    expected_bytes: Optional[int] = None,
+    expected_sha256: Optional[str] = None,
+    check_sha256: bool = False,
+    models_dir: Path = MODELS_DIR,
+) -> Tuple[str, str]:
+    """
+    Classify a model file into an accurate verification state:
+      - 'missing'              : file does not exist
+      - 'corrupt'              : size mismatch, truncated safetensors header, or SHA-256 mismatch
+      - 'sha256_verified'      : full SHA-256 digest verified (live or via matching size+mtime receipt)
+      - 'header_valid_unhashed': exact byte length + safetensors header valid, but SHA-256 not yet hashed
+      - 'user_unpinned'        : custom user-supplied model (valid structure, not pinned in manifest)
+    """
+    if not path.is_file():
+        return "missing", "missing"
+    size = path.stat().st_size
+    if expected_bytes is not None and size != expected_bytes:
+        return "corrupt", f"exact size mismatch ({size} != pinned {expected_bytes} bytes)"
+    if size < min_bytes:
+        return "corrupt", f"too small ({size} < {min_bytes} bytes)"
+    if path.suffix.lower() == ".safetensors":
+        ok_hdr, msg_hdr = verify_safetensors_integrity(path)
+        if not ok_hdr:
+            return "corrupt", msg_hdr
+    if expected_sha256:
+        if check_sha256:
+            actual_sha = compute_sha256(path)
+            if actual_sha.lower() != expected_sha256.lower():
+                remove_sha256_receipt(path, models_dir=models_dir)
+                return "corrupt", f"SHA-256 mismatch ({actual_sha[:16]}... != pinned {expected_sha256[:16]}...)"
+            record_sha256_receipt(path, actual_sha, models_dir=models_dir)
+            return "sha256_verified", f"SHA-256 verified ({actual_sha[:12]}...)"
+        if has_valid_sha256_receipt(path, expected_sha256, models_dir=models_dir):
+            return "sha256_verified", f"SHA-256 verified ({expected_sha256[:12]}...)"
+        return "header_valid_unhashed", "exact size & safetensors header valid (SHA-256 unverified)"
+    return "user_unpinned", "structural header valid (user-supplied, unpinned)"
+
+
 def is_valid_model_file(
     path: Path,
     min_bytes: int = 1,
     expected_bytes: Optional[int] = None,
     expected_sha256: Optional[str] = None,
     check_sha256: bool = False,
+    models_dir: Path = MODELS_DIR,
 ) -> Tuple[bool, str]:
-    if not path.is_file():
-        return False, "missing"
-    size = path.stat().st_size
-    if expected_bytes is not None and size != expected_bytes:
-        return False, f"exact size mismatch ({size} != pinned {expected_bytes} bytes)"
-    if size < min_bytes:
-        return False, f"too small ({size} < {min_bytes} bytes)"
-    if path.suffix.lower() == ".safetensors":
-        ok_hdr, msg_hdr = verify_safetensors_integrity(path)
-        if not ok_hdr:
-            return False, msg_hdr
-    if check_sha256 and expected_sha256:
-        actual_sha = compute_sha256(path)
-        if actual_sha.lower() != expected_sha256.lower():
-            return False, f"SHA-256 mismatch ({actual_sha[:16]}... != pinned {expected_sha256[:16]}...)"
-        return True, f"verified SHA-256 ({actual_sha[:12]}...)"
-    return True, "valid size & header"
+    state, detail = inspect_model_file(
+        path,
+        min_bytes=min_bytes,
+        expected_bytes=expected_bytes,
+        expected_sha256=expected_sha256,
+        check_sha256=check_sha256,
+        models_dir=models_dir,
+    )
+    return state in {"sha256_verified", "header_valid_unhashed", "user_unpinned"}, detail
 
 
 def _has_any_valid_checkpoint(models_dir: Path = MODELS_DIR) -> List[str]:
@@ -188,6 +309,107 @@ def _detect_system_ram_gb() -> float:
     return 0.0
 
 
+def evaluate_hardware_tier(
+    backend: str,
+    gpu_name: str,
+    vram_gb: float,
+    ram_gb: float,
+    free_disk_gb: float,
+) -> Dict[str, Any]:
+    """
+    Evaluate GPU VRAM, host RAM, and free disk space together to choose a safe installer default.
+    Favors conservative packs whenever detection is incomplete (`ram_gb <= 0` or `free_disk_gb <= 0`).
+    """
+    rec_t = HARDWARE_TIERS["recommended"]
+    light_t = HARDWARE_TIERS["light"]
+    img_t = HARDWARE_TIERS["image-only"]
+
+    if free_disk_gb <= 0:
+        return {
+            "gpu_name": gpu_name,
+            "backend": backend,
+            "vram_gb": round(vram_gb, 1),
+            "ram_gb": round(ram_gb, 1),
+            "free_disk_gb": round(free_disk_gb, 1),
+            "choice": "6",
+            "pack": "skip",
+            "reason": "Could not verify free disk space -> Defaulting conservatively to Skip so large packs aren't downloaded blindly",
+        }
+
+    # Tier 1: Full 16 GB VRAM + 32 GB System RAM + 60 GB+ Free Disk (Wan 2.2 14B stage-offload peaks ~22 GB process RAM)
+    if (
+        backend == "cuda"
+        and vram_gb >= rec_t["min_vram_gb"]
+        and ram_gb >= rec_t["min_ram_gb"]
+        and free_disk_gb >= rec_t["min_free_disk_gb"]
+    ):
+        choice = "1"
+        pack = "recommended"
+        reason = (
+            f"16 GB+ VRAM, {ram_gb:.0f} GB RAM & {free_disk_gb:.0f} GB free disk -> "
+            "Full SDXL + ControlNet + Wan 2.2 14B (~44.7 GB; or pick [2] for Illustrious-XL)"
+        )
+    # Tier 2: 12 GB+ VRAM (or 16 GB+ VRAM constrained by <32 GB RAM / unknown RAM / <60 GB disk) -> Wan 2.2 5B Light Stack
+    elif (
+        backend == "cuda"
+        and vram_gb >= light_t["min_vram_gb"]
+        and (ram_gb >= light_t["min_ram_gb"] or ram_gb <= 0)
+        and free_disk_gb >= light_t["min_free_disk_gb"]
+    ):
+        choice = "4"
+        pack = "light"
+        if vram_gb >= rec_t["min_vram_gb"] and 0 < ram_gb < rec_t["min_ram_gb"]:
+            reason = (
+                f"{vram_gb:.1f} GB VRAM detected, but system RAM is {ram_gb:.0f} GB "
+                "(Wan 14B offload peaks ~22 GB RAM; 32 GB+ rec.) -> Lightweight SDXL + ControlNet + Wan 2.2 5B (~26.1 GB)"
+            )
+        elif vram_gb >= rec_t["min_vram_gb"] and ram_gb <= 0:
+            reason = (
+                f"{vram_gb:.1f} GB VRAM detected, system RAM unknown -> "
+                "Defaulting conservatively to Wan 2.2 5B (~26.1 GB; pick [1] or [2] manually if you have 32 GB+ RAM)"
+            )
+        elif vram_gb >= rec_t["min_vram_gb"] and free_disk_gb < rec_t["min_free_disk_gb"]:
+            reason = (
+                f"{free_disk_gb:.0f} GB free disk (<60 GB needed for 44.7 GB pack + pagefile headroom) -> "
+                "Lightweight SDXL + ControlNet + Wan 2.2 5B (~26.1 GB)"
+            )
+        else:
+            reason = (
+                f"{vram_gb:.1f} GB VRAM / {ram_gb:.0f} GB RAM / {free_disk_gb:.0f} GB free disk -> "
+                "Lightweight SDXL + ControlNet + Wan 2.2 5B (~26.1 GB)"
+            )
+    # Tier 3: 6-11 GB CUDA VRAM or Apple Silicon MPS -> Image + ControlNet Only (~9.2 GB)
+    elif (
+        (
+            (backend == "mps" and (ram_gb >= 14.0 or ram_gb <= 0))
+            or (backend == "cuda" and vram_gb >= img_t["min_vram_gb"] and (ram_gb >= img_t["min_ram_gb"] or ram_gb <= 0))
+        )
+        and free_disk_gb >= img_t["min_free_disk_gb"]
+    ):
+        choice = "5"
+        pack = "image-only"
+        reason = f"{gpu_name} ({vram_gb:.1f} GB VRAM) -> Image + ControlNet Only (~9.2 GB, skips heavy video models)"
+    else:
+        choice = "6"
+        pack = "skip"
+        ram_note = f", {ram_gb:.0f} GB RAM" if ram_gb > 0 else ""
+        reason = (
+            f"Limited resources ({vram_gb:.1f} GB VRAM{ram_note}, {free_disk_gb:.1f} GB free disk) -> "
+            "Defaulting conservatively to Skip so large packs aren't downloaded accidentally"
+        )
+
+    return {
+        "gpu_name": gpu_name,
+        "backend": backend,
+        "vram_gb": round(vram_gb, 1),
+        "ram_gb": round(ram_gb, 1),
+        "free_disk_gb": round(free_disk_gb, 1),
+        "choice": choice,
+        "pack": pack,
+        "reason": reason,
+    }
+
+
 def detect_hardware_recommendation(repo_root: Path = REPO_ROOT) -> Dict[str, Any]:
     """Inspect GPU VRAM, system RAM, and free disk space to suggest a safe default installer pack."""
     gpu_name = "CPU / Unknown"
@@ -227,37 +449,18 @@ def detect_hardware_recommendation(repo_root: Path = REPO_ROOT) -> Dict[str, Any
 
     ram_gb = _detect_system_ram_gb()
     try:
-        free_disk_gb = shutil.disk_usage(str(repo_root)).free / (1024**3)
+        probe_dir = repo_root if repo_root.exists() else Path.cwd()
+        free_disk_gb = shutil.disk_usage(str(probe_dir)).free / (1024**3)
     except Exception:
-        free_disk_gb = 100.0
+        free_disk_gb = 0.0
 
-    if backend == "cuda" and vram_gb >= 15.0 and free_disk_gb >= 55.0:
-        choice = "1"
-        pack = "recommended"
-        reason = "16 GB+ VRAM & 55 GB+ free disk -> Full SDXL + ControlNet + Wan 2.2 14B (~44.7 GB; or pick [2] for Illustrious-XL)"
-    elif backend == "cuda" and vram_gb >= 11.0 and free_disk_gb >= 32.0:
-        choice = "4"
-        pack = "light"
-        reason = f"{vram_gb:.1f} GB VRAM / {free_disk_gb:.0f} GB free disk -> Lightweight SDXL + ControlNet + Wan 2.2 5B (~26.1 GB)"
-    elif (backend == "mps" or (backend == "cuda" and vram_gb >= 6.0)) and free_disk_gb >= 13.0:
-        choice = "5"
-        pack = "image-only"
-        reason = f"{gpu_name} ({vram_gb:.1f} GB VRAM) -> Image + ControlNet Only (~9.2 GB, skips heavy video models)"
-    else:
-        choice = "6"
-        pack = "skip"
-        reason = f"Limited VRAM ({vram_gb:.1f} GB) or disk ({free_disk_gb:.1f} GB free) -> Defaulting to Skip so 44.7 GB isn't downloaded accidentally"
-
-    return {
-        "gpu_name": gpu_name,
-        "backend": backend,
-        "vram_gb": round(vram_gb, 1),
-        "ram_gb": round(ram_gb, 1),
-        "free_disk_gb": round(free_disk_gb, 1),
-        "choice": choice,
-        "pack": pack,
-        "reason": reason,
-    }
+    return evaluate_hardware_tier(
+        backend=backend,
+        gpu_name=gpu_name,
+        vram_gb=vram_gb,
+        ram_gb=ram_gb,
+        free_disk_gb=free_disk_gb,
+    )
 
 
 def _snapshots_have_remaining_files(cdir: Path, deleted_paths: Set[Path]) -> bool:
@@ -459,6 +662,7 @@ def prune_packs(
         if dry_run:
             print(f"  [DRY-RUN] Would remove {fp}", flush=True)
         else:
+            remove_sha256_receipt(fp, models_dir=models_dir)
             fp.unlink(missing_ok=True)
             print(f"  [REMOVED] {fp}", flush=True)
 
@@ -502,28 +706,45 @@ def print_status(verify_only: bool = False, check_sha256: bool = False) -> bool:
     packs = manifest["packs"]
     print(f"Models directory: {MODELS_DIR}")
     ckpts = _has_any_valid_checkpoint()
-    print(f"Valid Checkpoints ({len(ckpts)}): {', '.join(ckpts) if ckpts else 'None'}")
+    manifest_ckpt_names = {
+        Path(f["local"]).name
+        for pinfo in packs.values()
+        for f in pinfo.get("files", [])
+        if str(f.get("local", "")).startswith("checkpoints/")
+    }
+    user_ckpts = [c for c in ckpts if c not in manifest_ckpt_names]
+    print(f"Installed Checkpoints ({len(ckpts)}): {', '.join(ckpts) if ckpts else 'None'}")
+    for uc in user_ckpts:
+        print(f"  [USER] checkpoints/{uc} (structural header valid; user-supplied / unpinned)")
+
     any_corrupt = False
+    unhashed_count = 0
+    seen_unhashed: Set[str] = set()
     for pack_id, info in packs.items():
         all_ok = True
         lines = []
         for f in info["files"]:
             dst = MODELS_DIR / f["local"]
             if f.get("skip_if_any_checkpoint") and ckpts and not dst.is_file():
-                lines.append(f"  [OK] {f['local']} (satisfied by installed checkpoint)")
+                lines.append(f"  [USER-CKPT] {f['local']} (satisfied by installed checkpoint)")
                 continue
-            ok, reason = is_valid_model_file(
+            state, reason = inspect_model_file(
                 dst,
                 expected_bytes=f.get("size_bytes"),
                 expected_sha256=f.get("sha256"),
                 check_sha256=check_sha256,
+                models_dir=MODELS_DIR,
             )
-            if ok:
+            if state in {"sha256_verified", "header_valid_unhashed", "user_unpinned"}:
                 gb = dst.stat().st_size / (1024**3)
-                lines.append(f"  [OK] {f['local']} ({gb:.2f} GB, {reason}, license: {f.get('license', 'see repo')})")
+                badge = "[SHA256]" if state == "sha256_verified" else "[HEADER]"
+                if state == "header_valid_unhashed" and f["local"] not in seen_unhashed:
+                    seen_unhashed.add(f["local"])
+                    unhashed_count += 1
+                lines.append(f"  {badge} {f['local']} ({gb:.2f} GB, {reason}, license: {f.get('license', 'see repo')})")
             else:
                 all_ok = False
-                if dst.is_file():
+                if state == "corrupt":
                     any_corrupt = True
                     lines.append(f"  [CORRUPT] {f['local']} ({reason})")
                 else:
@@ -532,8 +753,14 @@ def print_status(verify_only: bool = False, check_sha256: bool = False) -> bool:
         print(f"\n[{pack_id}] {info['title']} -> {tag}")
         for ln in lines:
             print(ln)
+    if unhashed_count > 0 and not check_sha256:
+        print(
+            f"\n[NOTE] {unhashed_count} manifest file(s) validated by exact byte size + safetensors header only. "
+            "Run `python scripts/download_models.py --verify --checksum` once to compute & cache full SHA-256 receipts.",
+            flush=True,
+        )
     if verify_only and any_corrupt:
-        print("\n[ERROR] Corrupt or unverified model files detected. Re-run with --pack <name> to repair.", flush=True)
+        print("\n[ERROR] Corrupt or mismatched model files detected. Re-run with --pack <name> to repair.", flush=True)
         return False
     return True
 
@@ -581,12 +808,21 @@ def install_pack(pack_id: str, manifest: Dict[str, Any], force: bool = False) ->
             print(f"  [SKIP] Valid checkpoint(s) already present: {', '.join(existing_ckpts)}", flush=True)
             continue
         dst = MODELS_DIR / f["local"]
-        ok, reason = is_valid_model_file(dst, expected_bytes=f.get("size_bytes"))
+        state, reason = inspect_model_file(
+            dst,
+            expected_bytes=f.get("size_bytes"),
+            expected_sha256=f.get("sha256"),
+            check_sha256=False,
+            models_dir=MODELS_DIR,
+        )
+        ok = state in {"sha256_verified", "header_valid_unhashed", "user_unpinned"}
         if not force and ok:
-            print(f"  [VERIFIED] {dst.name} ({dst.stat().st_size / (1024**3):.2f} GB, {f.get('license', '')})", flush=True)
+            badge = "SHA256-VERIFIED" if state == "sha256_verified" else "HEADER-VALID (SHA-256 unverified)"
+            print(f"  [{badge}] {dst.name} ({dst.stat().st_size / (1024**3):.2f} GB, {f.get('license', '')})", flush=True)
             continue
         if dst.is_file() and not ok:
             print(f"  [REPAIR] Removing corrupt/mismatched {dst.name} ({reason})...", flush=True)
+            remove_sha256_receipt(dst, models_dir=MODELS_DIR)
             dst.unlink()
         rev = f["revision"]
         print(f"  [DOWNLOAD] {f['repo']}@{rev[:10]} :: {f['remote']} -> {dst}", flush=True)
@@ -629,8 +865,8 @@ def main() -> None:
     parser.add_argument(
         "--pack",
         action="append",
-        choices=pack_keys + ["all", "recommended", "recommended-illustrious", "light", "image-only"],
-        help="Model pack to download (repeatable).",
+        choices=pack_keys + ["auto", "all", "recommended", "recommended-illustrious", "light", "image-only", "skip"],
+        help="Model pack to download (repeatable; 'auto' picks the hardware-recommended pack).",
     )
     parser.add_argument(
         "--prune",
@@ -673,8 +909,19 @@ def main() -> None:
         if not args.pack:
             return
 
-    chosen: List[str] = []
+    resolved_packs: List[str] = []
     for p in args.pack:
+        if p == "auto":
+            rec = detect_hardware_recommendation()
+            print(f"[AUTO-PACK] {rec['reason']}", flush=True)
+            resolved_packs.append(rec["pack"])
+        else:
+            resolved_packs.append(p)
+
+    chosen: List[str] = []
+    for p in resolved_packs:
+        if p == "skip":
+            continue
         if p == "all":
             chosen.extend(["image", "controlnet", "video-5b", "video-14b"])
         elif p == "recommended":
@@ -687,6 +934,10 @@ def main() -> None:
             chosen.extend(["image", "controlnet"])
         else:
             chosen.append(p)
+
+    if not chosen:
+        print("[SKIP] No model pack downloads required for selected option.", flush=True)
+        return
 
     deduped: List[str] = []
     for p in chosen:

@@ -34,17 +34,142 @@ class SupplyChainAndDiagnosticsTests(unittest.TestCase):
         self.assertRegex(depth_cfg["sha256"], r"^[0-9a-f]{64}$")
 
     def test_requirements_lock_is_strictly_pinned(self):
+        import re
+
         lock_path = REPO_ROOT / "requirements-lock.txt"
+        req_in_path = REPO_ROOT / "requirements.in"
         self.assertTrue(lock_path.is_file())
-        lines = [
-            ln.strip()
-            for ln in lock_path.read_text(encoding="utf-8").splitlines()
-            if ln.strip() and not ln.strip().startswith("#")
-        ]
-        self.assertGreaterEqual(len(lines), 15)
-        for ln in lines:
-            self.assertRegex(ln, r"^[A-Za-z0-9_.\-]+==[A-Za-z0-9_.\-+]+$", f"Unpinned dependency line: {ln}")
-            self.assertFalse(ln.lower().startswith(("torch==", "nvidia-", "pywin32==")), f"Non-portable pin: {ln}")
+        self.assertTrue(req_in_path.is_file())
+
+        raw_lines = lock_path.read_text(encoding="utf-8").splitlines()
+        packages = []
+        cur_pkg = None
+        cur_hashes = []
+        for raw in raw_lines:
+            ln = raw.strip()
+            if not ln or ln.startswith("#"):
+                continue
+            cleaned = ln.rstrip("\\").strip()
+            if cleaned.startswith("--hash="):
+                self.assertRegex(cleaned, r"^--hash=sha256:[0-9a-f]{64}$", f"Malformed hash line: {ln}")
+                cur_hashes.append(cleaned)
+            else:
+                if cur_pkg is not None:
+                    self.assertGreaterEqual(len(cur_hashes), 1, f"Missing --hash=sha256 for {cur_pkg}")
+                    packages.append((cur_pkg, list(cur_hashes)))
+                cur_pkg = cleaned
+                cur_hashes = []
+                spec_head = cleaned.split(";")[0].strip()
+                self.assertTrue(
+                    re.match(r"^[A-Za-z0-9_.\-]+==[A-Za-z0-9_.\-+]+$", spec_head),
+                    f"Unpinned dependency line in requirements-lock.txt: {ln}",
+                )
+                self.assertFalse(
+                    spec_head.lower().startswith(("torch==", "torchvision==", "torchaudio==", "nvidia-", "pywin32==")),
+                    f"Non-portable hardware wheel in cross-platform lockfile: {ln}",
+                )
+        if cur_pkg is not None:
+            self.assertGreaterEqual(len(cur_hashes), 1, f"Missing --hash=sha256 for {cur_pkg}")
+            packages.append((cur_pkg, list(cur_hashes)))
+
+        self.assertGreaterEqual(len(packages), 85)
+
+    def test_sha256_receipt_ledger_and_verification_states(self):
+        import os
+
+        with tempfile.TemporaryDirectory() as td:
+            models_dir = Path(td) / "models"
+            (models_dir / "controlnet").mkdir(parents=True)
+            (models_dir / "checkpoints").mkdir(parents=True)
+
+            hdr = json.dumps({"weight": {"dtype": "F32", "shape": [2, 2], "data_offsets": [0, 16]}}).encode("utf-8")
+            raw_good = struct.pack("<Q", len(hdr)) + hdr + (b"\x02" * 16)
+            expected_sha = hashlib.sha256(raw_good).hexdigest()
+
+            managed = models_dir / "controlnet" / "managed.safetensors"
+            managed.write_bytes(raw_good)
+
+            # 1. Without a ledger receipt and check_sha256=False, state MUST be header_valid_unhashed (never sha256_verified)
+            st0, msg0 = download_models.inspect_model_file(
+                managed,
+                expected_bytes=len(raw_good),
+                expected_sha256=expected_sha,
+                check_sha256=False,
+                models_dir=models_dir,
+            )
+            self.assertEqual(st0, "header_valid_unhashed")
+            self.assertIn("SHA-256 unverified", msg0)
+
+            # 2. Running check_sha256=True verifies SHA-256 and records a receipt in .verified_sha256.json
+            st1, _ = download_models.inspect_model_file(
+                managed,
+                expected_bytes=len(raw_good),
+                expected_sha256=expected_sha,
+                check_sha256=True,
+                models_dir=models_dir,
+            )
+            self.assertEqual(st1, "sha256_verified")
+            self.assertTrue((models_dir / download_models.SHA256_LEDGER_FILENAME).is_file())
+
+            # 3. Subsequent fast check (check_sha256=False) uses the size+mtime receipt without re-hashing
+            st2, _ = download_models.inspect_model_file(
+                managed,
+                expected_bytes=len(raw_good),
+                expected_sha256=expected_sha,
+                check_sha256=False,
+                models_dir=models_dir,
+            )
+            self.assertEqual(st2, "sha256_verified")
+
+            # 4. Touching mtime invalidates the cached receipt -> falls back honestly to header_valid_unhashed
+            st_cur = managed.stat()
+            os.utime(managed, ns=(st_cur.st_atime_ns, st_cur.st_mtime_ns + 1_000_000_000))
+            st3, _ = download_models.inspect_model_file(
+                managed,
+                expected_bytes=len(raw_good),
+                expected_sha256=expected_sha,
+                check_sha256=False,
+                models_dir=models_dir,
+            )
+            self.assertEqual(st3, "header_valid_unhashed")
+
+            # 5. User-supplied custom checkpoint (no expected_sha256) reports user_unpinned
+            custom = models_dir / "checkpoints" / "user_custom.safetensors"
+            custom.write_bytes(raw_good)
+            st_user, _ = download_models.inspect_model_file(custom, models_dir=models_dir)
+            self.assertEqual(st_user, "user_unpinned")
+
+    def test_hardware_recommendation_evaluates_vram_ram_and_disk(self):
+        # 16 GB VRAM + 32 GB RAM + 100 GB disk -> Tier 1 recommended (Wan 14B)
+        r_full = download_models.evaluate_hardware_tier("cuda", "RTX 5080", 15.9, 31.1, 120.0)
+        self.assertEqual(r_full["choice"], "1")
+        self.assertEqual(r_full["pack"], "recommended")
+
+        # 16 GB VRAM + only 16 GB system RAM -> must NOT recommend Wan 14B (peaks ~22 GB RAM); falls back to light (Wan 5B)
+        r_low_ram = download_models.evaluate_hardware_tier("cuda", "RTX 4080", 16.0, 15.8, 120.0)
+        self.assertEqual(r_low_ram["choice"], "4")
+        self.assertEqual(r_low_ram["pack"], "light")
+        self.assertIn("22 GB RAM", r_low_ram["reason"])
+
+        # 16 GB VRAM + unknown RAM (0.0) -> conservative fallback to light (Wan 5B)
+        r_unk_ram = download_models.evaluate_hardware_tier("cuda", "RTX 4090", 24.0, 0.0, 150.0)
+        self.assertEqual(r_unk_ram["choice"], "4")
+        self.assertEqual(r_unk_ram["pack"], "light")
+
+        # 16 GB VRAM + 32 GB RAM + only 48 GB free disk (<60 GB headroom) -> falls back to light
+        r_tight_disk = download_models.evaluate_hardware_tier("cuda", "RTX 5080", 15.9, 31.1, 48.0)
+        self.assertEqual(r_tight_disk["choice"], "4")
+        self.assertEqual(r_tight_disk["pack"], "light")
+
+        # 8 GB VRAM + 16 GB RAM + 25 GB disk -> image-only
+        r_img = download_models.evaluate_hardware_tier("cuda", "RTX 4060", 8.0, 15.9, 25.0)
+        self.assertEqual(r_img["choice"], "5")
+        self.assertEqual(r_img["pack"], "image-only")
+
+        # Unknown/zero disk or insufficient resources -> conservative skip
+        r_no_disk = download_models.evaluate_hardware_tier("cuda", "RTX 5080", 15.9, 31.1, 0.0)
+        self.assertEqual(r_no_disk["choice"], "6")
+        self.assertEqual(r_no_disk["pack"], "skip")
 
     def test_safetensors_and_sha256_verifier(self):
         with tempfile.TemporaryDirectory() as td:

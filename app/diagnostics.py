@@ -293,25 +293,47 @@ def collect_diagnostics(port: int = 7865, redact_paths: bool = False) -> Dict[st
                 "remediation": "",
             })
 
-    # 4. Model pack & safetensors integrity check
+    # 4. Model pack, safetensors header, and cryptographic SHA-256 verification ledger check
     sys.path.insert(0, str(SCRIPTS_DIR))
     corrupt_files: List[str] = []
     installed_packs: List[str] = []
     missing_packs: List[str] = []
+    sha256_verified_files: set = set()
+    header_only_files: set = set()
     ckpts = list_checkpoints()
+    manifest_ckpt_names = {
+        Path(f["local"]).name
+        for pinfo in manifest.get("packs", {}).values()
+        for f in pinfo.get("files", [])
+        if str(f.get("local", "")).startswith("checkpoints/")
+    }
+    user_ckpts = [c for c in ckpts if c not in manifest_ckpt_names]
+    ram_gb = 0.0
     try:
         import download_models
 
+        ram_gb = download_models._detect_system_ram_gb()
+        models_dir = COMFY_DIR / "models"
         for pack_id, pinfo in manifest.get("packs", {}).items():
             pack_ok = True
             for f in pinfo.get("files", []):
-                dst = COMFY_DIR / "models" / f["local"]
+                dst = models_dir / f["local"]
                 if f.get("skip_if_any_checkpoint") and ckpts and not dst.is_file():
                     continue
-                ok, reason = download_models.is_valid_model_file(dst, expected_bytes=f.get("size_bytes"))
-                if not ok:
+                state, reason = download_models.inspect_model_file(
+                    dst,
+                    expected_bytes=f.get("size_bytes"),
+                    expected_sha256=f.get("sha256"),
+                    check_sha256=False,
+                    models_dir=models_dir,
+                )
+                if state == "sha256_verified":
+                    sha256_verified_files.add(f["local"])
+                elif state == "header_valid_unhashed":
+                    header_only_files.add(f["local"])
+                else:
                     pack_ok = False
-                    if dst.is_file():
+                    if state == "corrupt":
                         corrupt_files.append(f"{f['local']} ({reason})")
             if pack_ok:
                 installed_packs.append(pack_id)
@@ -329,7 +351,7 @@ def collect_diagnostics(port: int = 7865, redact_paths: bool = False) -> Dict[st
             checks.append({
                 "id": "models",
                 "status": "error",
-                "summary": f"Corrupt/truncated model file(s): {', '.join(corrupt_files)}",
+                "summary": f"Corrupt/mismatched model file(s): {', '.join(corrupt_files)}",
                 "remediation": f"Run `{py} scripts/download_models.py --pack recommended` to automatically replace corrupt files.",
             })
         elif not ckpts and "video-14b" not in installed_packs and "video-5b" not in installed_packs:
@@ -337,16 +359,36 @@ def collect_diagnostics(port: int = 7865, redact_paths: bool = False) -> Dict[st
                 "id": "models",
                 "status": "warn",
                 "summary": "No image checkpoints or video models installed yet.",
-                "remediation": f"Run `{py} scripts/download_models.py --pack recommended` (or drop a .safetensors checkpoint into engine/ComfyUI/models/checkpoints/).",
+                "remediation": f"Run `{py} scripts/download_models.py --pack auto` (or drop a .safetensors checkpoint into engine/ComfyUI/models/checkpoints/).",
             })
         else:
+            ver_parts = [f"SHA-256 verified: {len(sha256_verified_files)}"]
+            if header_only_files:
+                ver_parts.append(f"Header-valid (SHA-256 unverified): {len(header_only_files)}")
+            if user_ckpts:
+                ver_parts.append(f"User checkpoints (unpinned): {len(user_ckpts)}")
+            rem_hint = (
+                f"Optional: run `{py} scripts/download_models.py --verify --checksum` once to compute & cache full SHA-256 receipts."
+                if header_only_files
+                else ""
+            )
             checks.append({
                 "id": "models",
                 "status": "ok",
-                "summary": f"Verified packs: {', '.join(installed_packs) or 'custom checkpoint'} | Checkpoints: {len(ckpts)}"
-                + (f" (optional uninstalled packs: {', '.join(missing_packs)})" if missing_packs else ""),
-                "remediation": "",
+                "summary": (
+                    f"Installed packs: {', '.join(installed_packs) or 'custom checkpoint'} | "
+                    + " | ".join(ver_parts)
+                    + (f" (uninstalled optional packs: {', '.join(missing_packs)})" if missing_packs else "")
+                ),
+                "remediation": rem_hint,
             })
+            if "video-14b" in installed_packs and 0 < ram_gb < 27.0:
+                checks.append({
+                    "id": "system_ram",
+                    "status": "warn",
+                    "summary": f"System RAM is {ram_gb:.1f} GB while Wan 2.2 14B is installed (stage-offload peaks around ~22 GB RAM).",
+                    "remediation": "Enable an OS system-managed pagefile/swap (25+ GB free disk), or use 49 frames / Wan 2.2 5B in the Video tab.",
+                })
 
     # 5. Legacy .ckpt pickle safety check
     pickle_ckpts = [c for c in ckpts if c.lower().endswith(".ckpt")]

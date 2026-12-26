@@ -60,11 +60,11 @@ Install with `--pack skip` (or `--pack controlnet` if you only need DWPose + Con
 
 All weights download directly from Hugging Face (`$0`, no account required; zero weights are stored in this Git repository). The isolated Python 3.12 `.venv` and pinned ComfyUI backend use an additional `~3.5 GB` under `engine/ComfyUI/`.
 
-| Hardware Tier | VRAM | Recommended Preset | Download Size | What Runs Smoothly |
+| Hardware Tier | VRAM & Host RAM | Recommended Preset | Download Size (Free Disk Req.) | What Runs Smoothly |
 | :--- | :--- | :--- | :--- | :--- |
-| **Image + Pose + Remix** | 8–12 GB | `--pack image-only` | **~9.2 GB** | SDXL / Illustrious + ControlNet Union + Img2Img (`~4s/img` on modern RTX) |
-| **12 GB Video Stack** | 12 GB+ | `--pack light` | **~26.1 GB** | Above + Wan 2.2 5B TI2V (`480×832` / `832×480`) |
-| **16 GB Full Stack** | 16 GB+ (32 GB RAM rec.) | `--pack recommended` or `--pack recommended-illustrious` | **~44.7 GB** | Above + Wan 2.2 14B I2V FP8 + LightX2V 4/8-Step with between-stage offload |
+| **Image + Pose + Remix** | 8–12 GB VRAM · 12 GB+ RAM | `--pack image-only` | **~9.2 GB** (`15 GB+` free) | SDXL / Illustrious + ControlNet Union + Img2Img + Inpaint + 2× Upscale |
+| **12 GB Video Stack** | 12 GB+ VRAM · 16 GB+ RAM | `--pack light` | **~26.1 GB** (`35 GB+` free) | Above + Wan 2.2 5B TI2V (`480×832` / `832×480`) |
+| **16 GB Full Stack** | 16 GB+ VRAM · **32 GB+ RAM** | `--pack recommended` or `--pack recommended-illustrious` | **~44.7 GB** (`60 GB+` free) | Above + Wan 2.2 14B I2V FP8 + LightX2V 4/8-Step with between-stage offload |
 
 > **Verified Benchmark Evidence ([BENCHMARKS.md](BENCHMARKS.md)):** Measured via `python app/server.py --benchmark` on an **RTX 5080 (16 GB VRAM / 32 GB RAM, Windows 11, PyTorch 2.11+cu128)**:
 > - **SDXL / Illustrious (`864×1152`, 24 steps):** `4.36s` warm (`17.11s` cold w/ disk load) • `8.58 GB` peak VRAM
@@ -108,7 +108,7 @@ All weights download directly from Hugging Face (`$0`, no account required; zero
 - **Img2Img Remix, Pro Samplers & Dual LoRA Stacking:** Collapsible drawer with `Remix` (`0.20–0.95` denoise), 5 sampler presets (`Euler a`, `DPM++ 2M SDE Karras`, `DPM++ 2M Karras`, `Euler`, `UniPC`), custom Steps/CFG, 2 stacked LoRAs, and external ComfyUI/Forge folder linking.
 - **PNG Recipe Reuse + Clean Export Toggle:** Generated PNGs embed their prompt, seed, sampler, and LoRA recipe for 1-click **Reuse** (`0` sidecar files). Uncheck *Embed prompt & seed recipe* in Pro Controls whenever you want metadata-free PNGs for public sharing.
 - **Wan 2.2 14B & 5B Video Engine:** Runs two-stage Wan 2.2 14B I2V FP8 + LightX2V 4/8-Step on **16 GB VRAM** via automatic between-stage offload, auto-pairs `*_high_noise` / `*_low_noise` split Motion LoRAs, streams live per-step progress with mid-step **Stop**, chains multi-beat `||` segments, and extends any gallery MP4 from its final frame.
-- **Pinned Supply Chain & Built-In Doctor:** [engine-manifest.json](engine-manifest.json) pins the tested ComfyUI commit, Hugging Face `revision` SHAs, byte sizes, SHA-256 digests, and licenses; [requirements-lock.txt](requirements-lock.txt) locks Python packages; `Doctor` diagnoses driver, VRAM, model, disk, and port issues into copy-pasteable fixes.
+- **Pinned Supply Chain & Built-In Doctor:** [engine-manifest.json](engine-manifest.json) pins the tested ComfyUI commit, Hugging Face `revision` SHAs, byte sizes, SHA-256 digests (tracked in a persistent receipt ledger distinguishing `SHA-256 verified` vs `header-valid` vs `user-supplied`), and licenses; [requirements-lock.txt](requirements-lock.txt) enforces `--require-hashes` PyPI wheel verification; `Doctor` diagnoses driver, VRAM, RAM, model, disk, and port issues into copy-pasteable fixes.
 
 ---
 
@@ -184,7 +184,7 @@ Full details are in **[SECURITY.md](SECURITY.md)**. By default the server binds 
 | :--- | :--- | :--- | :--- |
 | **Localhost Network** (`127.0.0.1:7865`, no auth by default) | Direct LAN/WAN connections cannot reach `127.0.0.1`. | Any local process, host-network container, or other OS user on the same machine can call the API (up to 64 pending jobs). | Pass **`--require-auth`** (or set `STUDIO_API_TOKEN`) to require Bearer or `HttpOnly; SameSite=Strict` cookie auth. |
 | **Browser Guards** (`Host`, `Origin`, `Sec-Fetch-Site`, strict CSP) | Blocks cross-site browser CSRF `POST` abuse, DNS rebinding (`Host` allowlist), and inline XSS (`script-src 'self'; style-src 'self'`). | Does not authenticate non-browser local CLI processes and does not make port `7865` safe to expose raw on `0.0.0.0`. | Never expose port `7865` raw publicly; combine `--require-auth` with an authenticated TLS proxy (Tailscale / Caddy / Nginx). |
-| **Filesystem & Weights** (`output_dir` confinement + `.safetensors`) | `/api/file`, `/api/delete-file`, `/api/recipe`, and `/api/extract-last-frame` are confined strictly to `output_dir`; pinned packs use `.safetensors`. | Loading an untrusted legacy **`.ckpt`** file executes Python `pickle`. | Only load **`.safetensors`** community checkpoints and LoRAs. |
+| **Filesystem & Weights** (`output_dir` authorization + `.safetensors`) | `/api/file`, `/api/delete-file`, `/api/recipe`, and `/api/extract-last-frame` are confined strictly to `output_dir`; designating new Output or External Model folders requires the native OS folder dialog, CLI startup flags, or `--require-auth`; external model folders expose `.safetensors`-only by default. | Loading an untrusted legacy **`.ckpt`** file placed directly inside `models/checkpoints/` (or via `--allow-pickle-models`) executes Python `pickle`. | Only load **`.safetensors`** community checkpoints and LoRAs. |
 
 ---
 

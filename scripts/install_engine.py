@@ -4,7 +4,7 @@ Deterministic Engine Installer for Graphless.
   (or deliberately upgrades via `--update-comfyui`)
 - Creates an isolated Python 3.12 virtual environment via `uv` (Windows, Linux, WSL2, macOS)
 - Auto-detects the optimal PyTorch CUDA wheel (cu130 / cu128 / cu126 / cu124 / cpu / pypi) from `nvidia-smi`
-- Installs cross-platform pinned packages from `requirements-lock.txt` for reproducible builds
+- Installs cross-platform SHA-256 verified packages (`--require-hashes`) from `requirements-lock.txt` for reproducible builds
 """
 import argparse
 import json
@@ -237,12 +237,20 @@ def main() -> None:
 
     use_lock = LOCKFILE_PATH.is_file() and not args.unlocked and not args.update_comfyui
     if use_lock:
-        print(f"[INFO] Installing reproducible pinned dependencies from {LOCKFILE_PATH.name}...", flush=True)
-        lock_cmd = [uv_exe, "pip", "install", "--python", str(py_exe)]
-        if index_url:
-            lock_cmd.extend(["--extra-index-url", index_url])
-        lock_cmd.extend(["-r", str(LOCKFILE_PATH)])
+        print(f"[INFO] Installing SHA-256 verified dependencies (--require-hashes) from {LOCKFILE_PATH.name}...", flush=True)
+        lock_cmd = [
+            uv_exe,
+            "pip",
+            "install",
+            "--python",
+            str(py_exe),
+            "--require-hashes",
+            "--no-deps",
+            "-r",
+            str(LOCKFILE_PATH),
+        ]
         _run(lock_cmd)
+        _run([uv_exe, "pip", "check", "--python", str(py_exe)])
     else:
         req_file = COMFY_DIR / "requirements.txt"
         if req_file.is_file():
@@ -253,7 +261,7 @@ def main() -> None:
             _run(req_cmd)
         _run([uv_exe, "pip", "install", "--python", str(py_exe)] + FALLBACK_EXTRA_PACKAGES)
 
-    for sub in ("checkpoints", "controlnet", "diffusion_models", "loras", "text_encoders", "vae"):
+    for sub in ("checkpoints", "controlnet", "diffusion_models", "loras", "text_encoders", "upscale_models", "vae"):
         (COMFY_DIR / "models" / sub).mkdir(parents=True, exist_ok=True)
 
     _verify_environment(py_exe)
